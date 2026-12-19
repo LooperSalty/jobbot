@@ -82,12 +82,13 @@ def search_companies(
     """Active (non sole-trader) companies of ``naf_code`` (comma list allowed) with an active establishment
     in ``department``. Raises :class:`CompanySearchError` when the API rejects or fails the query."""
     params: dict[str, str | int] = {
-        "activite_principale": naf_code,
         "departement": department,
         "etat_administratif": "A",
         "est_entrepreneur_individuel": "false",
         "per_page": PER_PAGE,
     }
+    if naf_code:  # empty: every sector
+        params["activite_principale"] = naf_code
     if min_headcount_code:
         params["tranche_effectif_salarie"] = ",".join(tranche_codes_from(min_headcount_code))
     own = client is None
@@ -348,7 +349,8 @@ def discover_companies(
     their status, contacts and domain). Companies outside the target (:mod:`jobbot.outreach.relevance`),
     blacklisted, excluded and too-distant ones are skipped."""
     errors: list[str] = []
-    nafs = list(naf_codes or ctx.profile.target.naf_codes or DEFAULT_NAF_CODES)
+    nafs = [""] if ctx.profile.target.all_sectors and not naf_codes else list(
+        naf_codes or ctx.profile.target.naf_codes or DEFAULT_NAF_CODES)
     candidates = _api_companies(ctx, nafs, _departments(ctx, departments), errors) + _lba_companies(ctx, errors)
     locations = list(ctx.profile.target.locations)
     scored = sorted((_with_distance_score(c, locations) for c in candidates), key=lambda c: -_score_of(c))

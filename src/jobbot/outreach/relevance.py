@@ -217,6 +217,8 @@ def is_relevant_employer(company: Company, profile: Profile) -> tuple[bool, str]
         return True, recruits
     if not field and _says_it(company, sector_known=bool(key or label)):
         return True, "nom ou activité tournés vers le numérique"
+    if profile.target.all_sectors:  # digital reasons above still win, for the priority order
+        return True, f"tous secteurs ({sector or 'secteur inconnu'})"
     if key or label:
         return False, f"secteur hors numérique ({sector}, {_size_text(company, size)})"
     return False, "secteur inconnu et nom sans rapport avec le numérique"

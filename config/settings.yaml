@@ -53,8 +53,8 @@ outreach:
   large_companies:         # candidatures spontanées aux grandes entreprises (ETI / GE) de tous secteurs
     enabled: true          # site local d'au moins 50 salariés (code INSEE 21), hors terrain, garages, magasins, hôtels, EHPAD
     min_site_tranche: "21"
-    max_km: 75             # autour de la première zone (Metz)
-    rings_km: [15, 30, 50, 75]  # envoi cercle par cercle : Metz d'abord, puis de plus en plus loin
+    max_km: 200             # autour de la première zone (Metz)
+    rings_km: [15, 30, 50, 75, 120, 200]  # envoi cercle par cercle : Metz d'abord, puis de plus en plus loin
 
 night:                     # « jobbot night » (0 h 30) : entreprises + adresses + dossiers du lendemain, rien n'est envoyé
   until: "06:30"           # arrêt propre à cette heure (ou jobbot night --budget MINUTES)

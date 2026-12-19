@@ -117,6 +117,7 @@ class TargetPrefs(Frozen):
     relocation_regions: list[str] = Field(default_factory=list)  # region names, e.g. Grand Est
     # spontaneous applications
     naf_codes: list[str] = Field(default_factory=list)
+    all_sectors: bool = False  # every sector, not only digital ones (min_headcount_code still applies)
     departments: list[str] = Field(default_factory=list)
     min_headcount_code: str | None = None  # INSEE tranche_effectif_salarie code, e.g. "03" (6-9)
 

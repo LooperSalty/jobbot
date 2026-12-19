@@ -93,6 +93,7 @@ target:
   # Candidatures spontanées : codes NAF (INSEE) et départements des entreprises ciblées
   naf_codes: ["62.01Z", "62.02A", "62.03Z", "62.09Z", "63.11Z", "63.12Z", "58.29A", "58.29B", "58.29C", "58.21Z", "73.11Z"]
   departments: ["57", "54"]
+  all_sectors: false  # true : toutes les entreprises, pas seulement le numérique (effectif minimum toujours appliqué)
   min_headcount_code: "02"  # tranche d'effectif INSEE minimale : 02 = 3 à 5 salariés (il faut un tuteur)
 
 # --- Alternance : l'école et le diplôme préparés (supprime la section si tu ne cherches pas d'alternance)

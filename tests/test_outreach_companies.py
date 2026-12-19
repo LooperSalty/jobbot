@@ -335,3 +335,11 @@ def test_discover_uses_location_departments_when_profile_has_none(ctx, monkeypat
     assert {d for _, d in seen} == {"54", "57"}
     assert {n for n, _ in seen} == set(companies.DEFAULT_NAF_CODES)
     assert report.found == 0 and report.errors == []
+
+
+@respx.mock
+def test_search_without_naf_code_queries_every_sector():
+    route = respx.get(SEARCH_URL).mock(return_value=httpx.Response(200, json=_page()))
+    search_companies("", "57", min_headcount_code="02", max_pages=1)
+    params = route.calls[0].request.url.params
+    assert "activite_principale" not in params and params["departement"] == "57"

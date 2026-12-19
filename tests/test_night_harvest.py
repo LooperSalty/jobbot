@@ -262,3 +262,8 @@ def test_irrelevant_company_is_reopened_by_a_developer_offer(ctx):
 
 def test_deadline_type_is_timezone_aware():
     assert isinstance(LATER.end, datetime) and LATER.end.tzinfo is not None
+
+
+def test_harvest_nafs_all_sectors_means_no_naf_filter(profile):
+    every = profile.model_copy(update={"target": profile.target.model_copy(update={"all_sectors": True})})
+    assert harvest_nafs(every) == []

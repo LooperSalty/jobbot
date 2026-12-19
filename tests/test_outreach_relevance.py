@@ -137,3 +137,11 @@ def test_recruiter_detail_fills_missing_sector_and_size_only():
     registry = _co("EFLUID", naf_code="58.29C", headcount_range="250 à 499 salariés")
     assert recruiter_detail_facts(registry, detail) is registry
     assert recruiter_detail_facts(site_hit, {}) is site_hit
+
+
+def test_all_sectors_accepts_any_employer_but_keeps_digital_reasons_first(profile):
+    every = profile.model_copy(update={"target": profile.target.model_copy(update={"all_sectors": True})})
+    assert is_relevant_employer(_co("Boulangerie Martin"), every) == (True, "tous secteurs (secteur inconnu)")
+    assert is_relevant_employer(_co("TP", naf_code="42.11Z"), every) == (True, "tous secteurs (NAF 42.11Z)")
+    assert is_relevant_employer(_co(naf_code="62.01Z"), every)[1] != "tous secteurs (NAF 62.01Z)"
+    assert not is_relevant_employer(_co("Boulangerie Martin"), profile)[0]  # off by default

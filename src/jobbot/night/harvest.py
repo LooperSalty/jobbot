@@ -47,7 +47,10 @@ _FULL_NAF = re.compile(r"^\d{2}\.\d{2}[A-Z]$")
 
 
 def harvest_nafs(profile: Profile) -> list[str]:
-    """Full NAF codes of the profile (prefixes such as '62' are covered by the IT list), then the IT list."""
+    """Full NAF codes of the profile (prefixes such as '62' are covered by the IT list), then the IT list;
+    none at all (no NAF filter) when ``target.all_sectors``."""
+    if profile.target.all_sectors:
+        return []
     wanted = [c.strip().upper() for c in profile.target.naf_codes if _FULL_NAF.match(c.strip().upper())]
     return list(dict.fromkeys([*wanted, *DEFAULT_NAF_CODES, *IT_NAF_EXTRA]))
 
@@ -97,8 +100,9 @@ def _next_pages(client: httpx.Client, params: dict, first: dict, deadline: Deadl
 def near_point(client: httpx.Client, loc: LocationPref, radius: int, nafs: list[str], deadline: Deadline,
                allowed: frozenset[str] | None = None) -> tuple[list[Company], bool]:
     """(companies, stopped) around ``loc``: every page; one query per NAF code beyond the API's 10 000 results."""
-    params = {"lat": loc.latitude, "long": loc.longitude, "radius": radius, "activite_principale": ",".join(nafs),
-              "per_page": PER_PAGE}
+    params = {"lat": loc.latitude, "long": loc.longitude, "radius": radius, "per_page": PER_PAGE}
+    if nafs:  # empty: every sector
+        params["activite_principale"] = ",".join(nafs)
     first = fetch_registry_page(client, {**params, "page": 1}, "/near_point")
     if int(first.get("total_results") or 0) > MAX_RESULTS and len(nafs) > 1:
         return _split_by_naf(client, loc, radius, nafs, deadline, allowed)
