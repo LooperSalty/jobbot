@@ -488,6 +488,15 @@ class Repository:
             sql += " AND ok = 1"
         return int(self._query(sql, [channel, action, clock.iso(since)])[0][0])
 
+    def action_details_since(self, channel: str, action: str, since: datetime) -> list[str]:
+        sql = "SELECT detail FROM action_log WHERE channel = ? AND action = ? AND at >= ? AND ok = 1"
+        return [r[0] or "" for r in self._query(sql, [channel, action, clock.iso(since)])]
+
+    def bounced_domains(self) -> set[str]:
+        rows = self._query("SELECT email_to FROM applications WHERE status = ? AND email_to LIKE '%@%'",
+                           [ApplicationStatus.BOUNCED.value])
+        return {r[0].rsplit("@", 1)[1].lower() for r in rows}
+
     def count_actions_today(self, channel: str, action: str) -> int:
         today = clock.to_paris(clock.now()).replace(hour=0, minute=0, second=0, microsecond=0)
         return self.count_actions_since(channel, action, today)

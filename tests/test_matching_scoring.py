@@ -50,7 +50,8 @@ def test_score_new_jobs_statuses_duplicates_and_geocoding(ctx, make_job, geocode
 
     report = score_new_jobs(ctx)
 
-    assert report == MatchReport(scored=6, shortlisted=4, filtered_out=1)
+    assert report.model_copy(update={"rejection_reasons": {}}) == MatchReport(scored=6, shortlisted=4, filtered_out=1)
+    assert sum(report.rejection_reasons.values()) == 1  # the school offer, its reason counted once
     assert repo.get_job(good.id).status == JobStatus.SHORTLISTED
     assert repo.get_job(good.id).match_score >= 85
     stored_school = repo.get_job(school.id)

@@ -348,7 +348,7 @@ def _start(ctx: AppContext, mailer: Any, review: bool) -> _Run:
     except Exception:  # the cap is still computed by the Pacer
         log.exception("Vérification de la montée progressive impossible")
     apps = ctx.repo.list_applications()
-    paused = sel.guesses_paused(apps, ctx.settings.outreach)
+    paused = sel.guesses_paused(apps, ctx.settings.outreach, guessed=sel.guessed_addresses(ctx.repo))
     if paused:
         log.warning("Candidatures spontanées : %s", paused)
     return _Run(mailer=mailer, pacer=_build_pacer(ctx), review=review, apps=tuple(apps), paused=paused)

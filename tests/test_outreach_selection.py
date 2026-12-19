@@ -106,6 +106,35 @@ def test_guesses_paused_by_recent_bounce_rate(make_company, settings):
     assert sel.bounce_stats([*sent, old_bounce]) == (0, 9)
 
 
+def test_guesses_paused_by_their_own_bounce_rate(make_company, settings):
+    # Real history: guessed addresses bounced 24/32 while scraped ones bounced 9/221, so the overall rate hid them.
+    company = make_company()
+    cfg = settings.outreach
+    scraped = [_app(company, email=f"contact{i}@ok{i}.fr") for i in range(40)]
+    guesses = [_app(company, ApplicationStatus.BOUNCED, email=f"p{i}.nom@g{i}.fr") for i in range(3)]
+    guesses += [_app(company, email=f"q{i}.nom@h{i}.fr") for i in range(2)]
+    guessed = frozenset(a.email_to for a in guesses)
+    assert sel.guesses_paused([*scraped, *guesses], cfg) is None  # 3/45 overall: under the threshold
+    paused = sel.guesses_paused([*scraped, *guesses], cfg, guessed=guessed)
+    assert paused and "devinée" in paused and "3 rebond(s) sur 5" in paused
+    few = frozenset(a.email_to for a in guesses[:2])  # too few guesses to judge
+    assert sel.guesses_paused([*scraped, *guesses[:2]], cfg, guessed=few) is None
+
+
+def test_guessed_addresses_come_from_the_action_log(ctx):
+    sel.record_unverified(ctx.repo, "Luc.Verdier@acme.fr")
+    assert sel.guessed_addresses(ctx.repo) == frozenset({"luc.verdier@acme.fr"})
+
+
+def test_no_guess_on_a_domain_that_already_bounced(ctx, make_company):
+    company = make_company(contacts=[KARIM, CONTACT])
+    assert sel.pick_contact(ctx, company).contact == KARIM
+    ctx.repo.create_application(_app(company, ApplicationStatus.BOUNCED, email="julie.martin@acme.fr"))
+    assert sel.pick_contact(ctx, company).contact == CONTACT  # the guessed pattern is likely wrong there
+    only_guess = make_company(siren="333333333", contacts=[KARIM])
+    assert sel.pick_contact(ctx, only_guess).contact is None
+
+
 # --------------------------------------------------------------------------- history & retries
 
 

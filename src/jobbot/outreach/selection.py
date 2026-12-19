@@ -35,6 +35,7 @@ CHANNEL = "spontaneous"
 UNVERIFIED_ACTION = "unverified_guess"
 RECENT_DAYS = 60
 BOUNCE_WINDOW_DAYS = 30
+MIN_GUESS_SAMPLE = 5  # guessed sends needed before their own bounce rate can pause them
 TIER = {"recruitment": 0, "hr": 1, "tech": 2, "leader": 3, "generic": 4, "named": 6}
 LARGE_LEADER_TIER = 5
 
@@ -106,13 +107,27 @@ def bounce_stats(apps: list[Application], days: int = BOUNCE_WINDOW_DAYS) -> tup
     return sum(a.status == ApplicationStatus.BOUNCED for a in recent), len(recent)
 
 
-def guesses_paused(apps: list[Application], cfg: OutreachSettings) -> str | None:
-    """Reason why guessed addresses are paused (recent bounce rate above ``max_bounce_rate``), else None."""
+def guesses_paused(apps: list[Application], cfg: OutreachSettings,
+                   guessed: frozenset[str] = frozenset()) -> str | None:
+    """Reason why guessed addresses are paused (recent bounce rate above ``max_bounce_rate``), else None.
+
+    ``guessed`` (addresses sent as unverified guesses) also judges the guesses on their own: well-sourced addresses
+    rarely bounce, so the overall rate can stay low while most guesses bounce."""
     bounced, sent = bounce_stats(apps)
     if sent and bounced / sent > cfg.max_bounce_rate:
         return (f"adresses devinées en pause : {bounced} rebond(s) sur {sent} envoi(s) récents "
                 f"(> {cfg.max_bounce_rate:.0%})")
+    g_bounced, g_sent = bounce_stats([a for a in apps if (a.email_to or "").lower() in guessed])
+    if g_sent >= MIN_GUESS_SAMPLE and g_bounced / g_sent > cfg.max_bounce_rate:
+        return (f"adresses devinées en pause : {g_bounced} rebond(s) sur {g_sent} adresse(s) devinée(s) récentes "
+                f"(> {cfg.max_bounce_rate:.0%})")
     return None
+
+
+def guessed_addresses(repo: Repository, days: int = BOUNCE_WINDOW_DAYS) -> frozenset[str]:
+    """Addresses sent as unverified guesses over the last ``days`` days (lower case)."""
+    since = clock.now() - timedelta(days=days)
+    return frozenset(d.strip().lower() for d in repo.action_details_since(CHANNEL, UNVERIFIED_ACTION, since) if d)
 
 
 def unverified_left(repo: Repository, cfg: OutreachSettings, simulated: int = 0) -> int:
@@ -136,9 +151,12 @@ def pick_contact(ctx: AppContext, company: Company, *, paused: str | None = None
     """Best address for ``company`` right now (``simulated`` = guesses already "sent" by a dry run)."""
     cfg = ctx.settings.outreach
     blocked: str | None = None
+    bounced = ctx.repo.bounced_domains()
     for contact in sort_contacts(list(company.contacts), small_company=is_small_company(company)):
         if not usable(contact, cfg) or _already_used(ctx, contact):
             continue
+        if is_guess(contact) and contact.email.rsplit("@", 1)[-1].lower() in bounced:
+            continue  # this domain already bounced: its address pattern is likely wrong (no new guess there)
         if is_guess(contact):
             reason = paused or (None if unverified_left(ctx.repo, cfg, simulated) > 0 else
                                 f"quota d'adresses devinées atteint ({cfg.max_unverified_per_day}/jour)")
