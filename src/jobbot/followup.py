@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from jobbot import clock
 from jobbot.config import FollowupSettings, Profile
 from jobbot.llm import LLMClient, LLMError
-from jobbot.models import TERMINAL_APPLICATION_STATUSES, Application, ApplicationEvent, ApplicationStatus
+from jobbot.models import TERMINAL_APPLICATION_STATUSES, Application, ApplicationEvent, ApplicationStatus, ContractType
 from jobbot.pacing import Pacer, QuotaExceeded
 from jobbot.textutil import truncate
 
@@ -222,6 +222,8 @@ def _valid_llm_body(text: str, profile: Profile) -> str | None:
 
 def write_followup(profile: Profile, app: Application, llm: LLMClient | None, *, number: int) -> tuple[str, str]:
     """(subject, body) for relance ``number`` (1-based). LLM when available, French template otherwise."""
+    if ContractType.ALTERNANCE not in profile.target.contract_types:  # never claim a study contract not sought
+        profile = profile.model_copy(update={"alternance": None})
     last = number >= 2
     subject = _default_subject(app, profile)
     body: str | None = None

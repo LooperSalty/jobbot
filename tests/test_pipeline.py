@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
 from datetime import date
@@ -39,6 +40,17 @@ def test_lba_relay_is_disabled_for_luxembourg(ctx):
     report = run_lba_recruiters(dataclasses.replace(ctx, settings=settings))
     assert report.applied == 0
     assert "France" in report.details[0]
+
+
+def test_lba_relay_is_disabled_without_alternance_target(ctx, make_company, monkeypatch):
+    from jobbot.apply import lba_recruiters
+    from jobbot.models import ContractType
+
+    target = ctx.profile.target.model_copy(update={"contract_types": [ContractType.CDI]})
+    monkeypatch.setattr(lba_recruiters, "candidates", lambda ctx: pytest.fail("no recruiter may be contacted"))
+    report = lba_recruiters.run_lba_recruiters(
+        dataclasses.replace(ctx, profile=ctx.profile.model_copy(update={"target": target})))
+    assert report.applied == 0 and "alternance" in report.details[0]
 
 
 def test_daily_email_includes_rejection_reasons_and_deduplicates(ctx, monkeypatch):
@@ -320,6 +332,27 @@ def test_queue_sweep_never_overrides_a_decision_taken_meanwhile(ctx, make_job, m
     monkeypatch.setattr(ctx.repo, "list_jobs", lambda *a, **k: snapshot)
     assert match.drop_blocked_queue(ctx) == 0
     assert ctx.repo.get_job(job.id).status == JobStatus.APPROVED
+
+
+def test_recent_rejections_are_scored_again_only_when_the_target_changes(ctx, make_job):
+    from datetime import timedelta
+
+    from jobbot import clock
+    from jobbot.matching.match import reopen_rejected
+
+    old = clock.now() - timedelta(days=ctx.settings.search.max_age_days + 1)
+    recent = store_job(ctx, make_job(external_id="r", company="R"), status=JobStatus.FILTERED_OUT)
+    stale = store_job(ctx, make_job(external_id="s", company="S", found_at=old), status=JobStatus.FILTERED_OUT)
+    skipped = store_job(ctx, make_job(external_id="k", company="K"), status=JobStatus.SKIPPED)
+    assert reopen_rejected(ctx) == 1
+    assert [ctx.repo.get_job(j.id).status for j in (recent, stale, skipped)] == [
+        JobStatus.NEW, JobStatus.FILTERED_OUT, JobStatus.SKIPPED]
+
+    ctx.repo.update_job_status(recent.id, JobStatus.FILTERED_OUT)
+    assert reopen_rejected(ctx) == 0  # same target: never scored in a loop
+    target = ctx.profile.target.model_copy(update={"max_experience_years": 9})
+    changed = dataclasses.replace(ctx, profile=ctx.profile.model_copy(update={"target": target}))
+    assert reopen_rejected(changed) == 1
 
 
 def test_prepare_skips_company_already_applied(ctx, make_job, monkeypatch):

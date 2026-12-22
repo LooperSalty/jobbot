@@ -21,7 +21,15 @@ from jobbot import clock
 from jobbot.apply.base import ApplyResult
 from jobbot.apply.service import ApplyReport, build_pacer
 from jobbot.context import AppContext
-from jobbot.models import Application, ApplicationEvent, ApplyMethod, Company, JobStatus, TailoredDocuments
+from jobbot.models import (
+    Application,
+    ApplicationEvent,
+    ApplyMethod,
+    Company,
+    ContractType,
+    JobStatus,
+    TailoredDocuments,
+)
 from jobbot.outreach.holds import hold_raw
 from jobbot.outreach.relevance import OFF_TARGET, report_lines, set_aside, split_relevant, sweep_review_queue
 from jobbot.sources.lba_mapping import RECRUITER_SOURCE
@@ -147,6 +155,8 @@ def run_lba_recruiters(ctx: AppContext, *, limit: int | None = None) -> RelayRep
     """Relay spontaneous applications through LBA (review mode: prepare + queue). One failure never stops it."""
     if ctx.settings.outreach.country and ctx.settings.outreach.country.upper() != "FR":
         return RelayReport(details=["Relais La Bonne Alternance réservé à la France : ignoré pour ce pays."])
+    if ContractType.ALTERNANCE not in ctx.profile.target.contract_types:  # the relay declares a school enrolment
+        return RelayReport(details=["Relais La Bonne Alternance ignoré : l'alternance n'est pas recherchée."])
     from jobbot.apply.lba import LbaApplier
     from jobbot.preferences import effective_mode
 

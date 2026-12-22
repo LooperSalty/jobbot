@@ -149,6 +149,15 @@ def test_spontaneous_followup_has_opt_out(profile):
     assert "non merci" in body
 
 
+def test_followup_never_mentions_an_apprenticeship_no_longer_sought(profile):
+    from jobbot.models import ContractType
+
+    target = profile.target.model_copy(update={"contract_types": [ContractType.CDI, ContractType.CDD]})
+    cdi = profile.model_copy(update={"target": target})
+    _, body = write_followup(cdi, app_(job_id=None, job_title=""), None, number=1)
+    assert "alternance" not in body.lower() and profile.alternance.degree not in body
+
+
 def test_llm_followup_is_validated(profile):
     good = ("Bonjour,\n\nJe me permets de revenir vers vous concernant ma candidature du 23 septembre. "
             "Mon projet de fin d'études est désormais en production. Auriez-vous un moment pour en parler ?\n\n"

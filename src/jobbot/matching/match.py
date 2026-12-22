@@ -10,10 +10,12 @@ gets full credit with ``THIN_EVIDENCE_SKILLS`` skills found, and the score is fl
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,6 +47,7 @@ HANDLED_STATUSES = frozenset(
 )
 SWEEP_STATUSES = (JobStatus.SHORTLISTED, JobStatus.DOCS_READY, JobStatus.PENDING_REVIEW,  # not applied yet,
                   JobStatus.NEEDS_MANUAL)  # never approved
+TARGET_KV = "matching:target"  # fingerprint of the criteria behind the stored rejections
 _FRESHNESS = ((3, 1.0), (7, 0.9), (14, 0.75), (30, 0.5), (60, 0.25))
 
 
@@ -355,6 +358,23 @@ def drop_blocked_queue(ctx: AppContext) -> int:
     if dropped:
         log.info("File d'attente : %d offre(s) écartée(s) par le profil actuel", dropped)
     return dropped
+
+
+def reopen_rejected(ctx: AppContext) -> int:
+    """When the search criteria changed since the last run, the offers rejected less than ``search.max_age_days``
+    ago become NEW again (collecting never resets a status, so they would stay lost). Returns how many."""
+    criteria = f"{ctx.profile.target.model_dump_json()}|{ctx.settings.thresholds.min_match_score}"
+    fingerprint = hashlib.sha256(criteria.encode("utf-8")).hexdigest()
+    if ctx.repo.kv_get(TARGET_KV) == fingerprint:
+        return 0
+    oldest = clock.now() - timedelta(days=ctx.settings.search.max_age_days)
+    jobs = [job for job in ctx.repo.list_jobs(JobStatus.FILTERED_OUT) if job.found_at >= oldest]
+    for job in jobs:
+        ctx.repo.update_job_status(job.id, JobStatus.NEW)
+    ctx.repo.kv_set(TARGET_KV, fingerprint)
+    if jobs:
+        log.info("Critères modifiés : %d offre(s) écartée(s) à noter de nouveau", len(jobs))
+    return len(jobs)
 
 
 def score_one(ctx: AppContext, job: JobOffer) -> JobOffer:

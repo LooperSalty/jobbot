@@ -262,7 +262,7 @@ def _collect(ctx: AppContext, shared: _Shared) -> CollectReport:
 def score_new_offers(ctx: AppContext) -> MatchReport:
     """« score » step: queued offers the profile now rules out leave the queue, short search cards are read in
     full (capped per run, never blocking), then the new offers are scored."""
-    from jobbot.matching.match import drop_blocked_queue, score_new_jobs
+    from jobbot.matching.match import drop_blocked_queue, reopen_rejected, score_new_jobs
     from jobbot.sources.registry import complete_new_offers
 
     try:
@@ -270,6 +270,10 @@ def score_new_offers(ctx: AppContext) -> MatchReport:
     except Exception:  # the new offers are still scored
         log.exception("Nouvelle vérification de la file d'attente impossible")
         dropped = 0
+    try:
+        reopen_rejected(ctx)
+    except Exception:
+        log.exception("Remise en notation des offres écartées impossible")
     try:
         completed = complete_new_offers(ctx)
     except Exception:
