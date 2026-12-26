@@ -265,6 +265,7 @@ def score_new_offers(ctx: AppContext) -> MatchReport:
     """« score » step: queued offers the profile now rules out leave the queue, short search cards are read in
     full (capped per run, never blocking), then the new offers are scored."""
     from jobbot.matching.match import drop_blocked_queue, reopen_rejected, score_new_jobs
+    from jobbot.sources.origin import find_original_offers
     from jobbot.sources.registry import complete_new_offers
 
     try:
@@ -281,7 +282,12 @@ def score_new_offers(ctx: AppContext) -> MatchReport:
     except Exception:
         log.exception("Lecture des annonces complètes impossible avant la notation")
         completed = 0
-    return score_new_jobs(ctx).model_copy(update={"completed": completed, "dropped": dropped})
+    report = score_new_jobs(ctx).model_copy(update={"completed": completed, "dropped": dropped})
+    try:
+        find_original_offers(ctx)
+    except Exception:  # the Jooble offers stay in the queue
+        log.exception("Recherche des offres d'origine impossible")
+    return report
 
 
 def _score(ctx: AppContext, shared: _Shared) -> MatchReport:

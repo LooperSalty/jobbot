@@ -56,6 +56,17 @@ def li_source(easy: bool = True) -> li.LinkedInSource:
 # =========================================================================== HelloWork
 
 
+def test_hw_card_of_december_2026_gives_title_and_company():
+    card = """<h1>1 offre</h1><ul><li data-id-storage-item-id="86594725"><form>%s</form>
+      <a data-cy="offerTitle" title="Développeur PHP H/F - STORK Groupe"><h3>%s</h3></a>
+      <div data-cy="localisationCard">Nancy - 54</div></li></ul>"""
+    hidden = '<input name="company" type="hidden" value="STORK Groupe">'
+    for html in (card % ("", "<span>Développeur PHP H/F</span> <span>STORK Groupe</span>"),
+                 card % (hidden, "<span>Développeur PHP H/F</span>")):
+        _, cards = hw.parse_search_page(html)
+        assert (cards[0]["title"], cards[0]["company"]) == ("Développeur PHP H/F", "STORK Groupe")
+
+
 def test_hw_parse_search_page_real_fixture():
     total, cards = hw.parse_search_page(fixture("hw_search.html"))
     assert total == 293 and len(cards) == 8

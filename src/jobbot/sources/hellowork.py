@@ -165,7 +165,9 @@ def _parse_card(li: Tag) -> dict[str, Any] | None:
     link = li.select_one("a[data-cy=offerTitle]")
     if not is_offer_id(offer_id) or link is None:
         return None
-    parts = [node_text(p) for p in link.select("p")]  # never "h3 p": lxml moves <p> out of <h3>
+    # <span> since late 2026, <p> before (never "h3 p": lxml moves <p> out of <h3>)
+    parts = [node_text(p) for p in link.select("h3 > span") or link.select("p")]
+    hidden = li.select_one("input[name=company]")
     location = node_text(li.select_one("[data-cy=localisationCard]"))
     contract = node_text(li.select_one("[data-cy=contractCard]"))
     salary = node_text(li.select_one("div.tag-secondary-s.typo-s-bold"))
@@ -173,7 +175,8 @@ def _parse_card(li: Tag) -> dict[str, Any] | None:
     analytics = _card_analytics(li)
     return {
         "id": offer_id, "title": parts[0] if parts else (link.get("title") or "").strip(),
-        "company": parts[1] if len(parts) > 1 else "", "location": location, "contract": contract,
+        "company": parts[1] if len(parts) > 1 else str(hidden.get("value") or "").strip() if hidden else "",
+        "location": location, "contract": contract,
         "salary": salary, "tags": [t for t in tags if t and t not in {location, contract, salary}],
         "date_text": node_text(li.select_one("div.typo-s.text-grey-500")),
         "response_type": analytics.get("product_response_type"), "match_block": analytics.get("product_list"),
