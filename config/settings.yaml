@@ -9,8 +9,8 @@ browser_channel: chrome  # utilise ton Chrome installé ; null = Chromium de Pla
 
 llm:
   provider: claude_cli   # claude_cli (ton abonnement Claude Code) | anthropic (clé API) | none
-  model: claude-sonnet-5
-  fast_model: claude-haiku-4-5-20251001
+  model: claude-haiku-5-5
+  fast_model: claude-haiku-5-5
   timeout_s: 240
 
 limits:                  # quotas journaliers prudents (LinkedIn bannit les comptes trop actifs)
@@ -74,3 +74,5 @@ search_engine_engines: [bing]  # moteurs demandés à SearXNG (search_engine_url
 notify_jarvis: false     # annonce vocale des réponses/entretiens via Jarvis
 jarvis_script:           # chemin de ton jarvis_notify.py, ex. "C:/chemin/vers/jarvis_notify.py" (vide = désactivé)
 setup_date: '2026-09-24'
+classroom:
+  enabled: false

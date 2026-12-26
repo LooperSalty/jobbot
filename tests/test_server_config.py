@@ -31,7 +31,7 @@ def test_local_file_wins_over_settings_yaml(project_root):
                          "classroom:\n  poll_minutes: 5\nnotify_email: true\n")
     settings = load_settings(project_root)
     assert settings.headless is True and settings.browser_channel is None and settings.notify_email
-    assert settings.llm.provider == "none" and settings.llm.model == "claude-sonnet-5"  # sibling keys kept
+    assert settings.llm.provider == "none" and settings.llm.model == "claude-haiku-5-5"  # sibling keys kept
     assert settings.classroom.poll_minutes == 5 and settings.limits.linkedin_per_day == 15
     assert load_settings(project_root, include_local=False).headless is False
 
