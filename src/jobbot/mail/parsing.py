@@ -159,6 +159,11 @@ def strip_quoted(text: str) -> str:
 # --------------------------------------------------------------------------- auto / bounce
 
 
+def is_mailing_list(msg: Message) -> bool:
+    return (bool(header(msg, "List-Id") or header(msg, "List-Unsubscribe"))
+            or header(msg, "Precedence").strip().lower() in ("list", "bulk"))
+
+
 def is_auto_submitted(msg: Message) -> bool:
     auto = header(msg, "Auto-Submitted").lower()
     return (
@@ -234,20 +239,32 @@ def bounce_info(msg: Message, from_addr: str, from_name: str, subject: str, text
 # --------------------------------------------------------------------------- sender authentication
 
 
-_QUOTED_OR_COMMENT = re.compile(r'"[^"]*"|\([^()]*\)')
-_ALIGNED = re.compile(r"(?:header\.(?:[id]|from)|smtp\.mailfrom)=(?:[^\s@;]*@)?([a-z0-9.-]+)")
+_SIGNATURE = re.compile(r'\bheader\.b="[a-z0-9+/=]*"')  # the only quoted value Gmail writes by itself
+_COMMENT = re.compile(r"\([^()]*\)")
+_PROVEN_DOMAIN = {  # method → the property that names the domain it proves
+    "dmarc": re.compile(r"\bheader\.from=([a-z0-9.-]+)"), "dkim": re.compile(r"\bheader\.[di]=(?:[^\s@]*@)?([a-z0-9.-]+)"),
+    "spf": re.compile(r"\bsmtp\.mailfrom=(?:[^\s@]*@)?([a-z0-9.-]+)"),
+}
 
 
 def is_authenticated(msg: Message, from_addr: str) -> bool:
-    """The From domain is proven by Gmail's own (topmost) Authentication-Results: DMARC, or aligned DKIM / SPF."""
+    """The From domain is proven by Gmail's own (topmost) Authentication-Results: aligned DMARC, DKIM or SPF.
+    Fails closed on quotes, escapes or stray parentheses: the envelope sender is attacker-controlled text."""
     results = [" ".join(str(v).split()).lower() for v in msg.get_all("Authentication-Results") or []]
     domain = from_addr.rsplit("@", 1)[-1]
     if not domain or not results or not results[0].startswith("mx.google.com;"):
         return False
-    for part in _QUOTED_OR_COMMENT.sub("", results[0]).split(";")[1:]:
-        part = part.strip()
-        if re.match(r"(?:dmarc|dkim|spf)=pass\b", part) and any(
-                d == domain or domain.endswith("." + d) or d.endswith("." + domain) for d in _ALIGNED.findall(part)):
+    text = _SIGNATURE.sub("", results[0])
+    if '"' in text or "\\" in text:
+        return False
+    text = _COMMENT.sub("", text)
+    if "(" in text or ")" in text:
+        return False
+    for part in text.split(";")[1:]:
+        verdict = re.match(r"\s*(dmarc|dkim|spf)=pass\b", part)
+        found = _PROVEN_DOMAIN[verdict.group(1)].findall(part) if verdict else []
+        if len(set(found)) == 1 and (found[0] == domain or domain.endswith("." + found[0])
+                                     or found[0].endswith("." + domain)):
             return True
     return False
 
@@ -279,6 +296,7 @@ def parse_message(raw: bytes, *, uid: int, folder: str, gm_thread_id: str | None
         body_text=text,
         body_html=html,
         auto_submitted=is_auto_submitted(msg) or bounce.soft,
+        mailing_list=is_mailing_list(msg),
         is_bounce=bounce.hard,
         bounced_recipient=bounce.recipient,
         gm_thread_id=gm_thread_id,

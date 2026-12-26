@@ -138,6 +138,16 @@ OOF_BODY = _rx(
     r"je n'aurai pas acces a mes (e-?mails|mails|messages)",
 )
 
+# What follows the closing is a signature: its diary link (« Calendly », « Prendre rendez-vous ») invites nobody.
+_CLOSING = re.compile(r"\b(?:(?:bien )?cordialement|bien a vous|sinceres salutations|salutations distinguees|"
+                      r"(?:best|kind|warm) regards)\b")
+
+ABOUT_APPLICATION = _rx(
+    r"\b(votre|ta|your) (candidature|application|cv)\b", r"\b(votre|ton) profil\b", r"\b(avez|as) (postule|candidate)\b",
+    r"\bsuite a (la|une) candidature\b", r"\b(votre|ton) dossier de candidature\b",
+    r"\byou (have )?applied\b",
+)
+
 _MONTHS = {
     "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "aout": 8,
     "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12, "january": 1, "february": 2, "march": 3,
@@ -180,6 +190,11 @@ def is_rejection(text: str) -> bool:
     return bool(REJECTION.search(rule_text(text)))
 
 
+def about_application(msg: InboundMessage) -> bool:
+    """The message speaks of an application the reader sent, not of anything else from the same domain."""
+    return bool(ABOUT_APPLICATION.search(fold(f"{msg.subject}\n{msg.body_text}")[:MAX_RULE_CHARS]))
+
+
 def _verdict(category: ReplyCategory, text: str, confidence: float) -> ReplyClassification:
     return ReplyClassification(category=category, summary=summarize(text), confidence=confidence)
 
@@ -202,6 +217,11 @@ def _asserted(pattern: re.Pattern[str], text: str) -> bool:
     return False
 
 
+def _before_signature(text: str) -> str:
+    closing = _CLOSING.search(text)
+    return text[:closing.start()] if closing else text
+
+
 def _proposes_interview(text: str) -> bool:
     """A scheduling cue that is not negated in its clause (« nous ne pouvons pas vous recevoir » proposes nothing)."""
     for match in INTERVIEW_STRONG.finditer(text):
@@ -213,6 +233,7 @@ def _proposes_interview(text: str) -> bool:
 
 def _interview_cues(text: str) -> bool:
     """An interview is proposed or mentioned as upcoming (« pas d'entretien », « suite à notre entretien »: no)."""
+    text = _before_signature(text)
     weak = INTERVIEW_WEAK.search(text) and not NOT_AN_INVITATION.search(text)
     return bool(_proposes_interview(text) or weak)
 
@@ -221,7 +242,7 @@ def _refusal(folded: str) -> bool:
     """Firm refusal wording; regrets and « no opening » answers only when no interview is proposed."""
     if FIRM_REJECTION.search(folded):
         return True
-    if _proposes_interview(folded):
+    if _proposes_interview(_before_signature(folded)):
         return False
     return bool(REGRET.search(folded) or _asserted(NO_OPENING, folded))
 
@@ -241,9 +262,10 @@ def _content_rules(folded: str, *, auto_submitted: bool = False) -> tuple[ReplyC
         return "unsubscribe", 0.9
     if _refusal(folded):
         return "rejection", 0.85
-    if ACKNOWLEDGEMENT.search(folded) and not SCHEDULING.search(folded):
+    message = _before_signature(folded)
+    if ACKNOWLEDGEMENT.search(folded) and not SCHEDULING.search(message):
         return "auto_reply", 0.8
-    if INTERVIEW_STRONG.search(folded):
+    if INTERVIEW_STRONG.search(message):
         return "interview", 0.85
     if auto_submitted:
         return "auto_reply", 0.75

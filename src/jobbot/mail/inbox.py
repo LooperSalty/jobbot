@@ -15,7 +15,7 @@ from jobbot import clock
 from jobbot.config import Secrets
 from jobbot.db import Repository
 from jobbot.followup import add_working_days
-from jobbot.mail.classify import classify_reply, parse_return_date
+from jobbot.mail.classify import about_application, classify_reply, parse_return_date
 from jobbot.mail.imap_client import SCAN_FLAGS, FolderCursor, ImapFactory, scan_mailbox
 from jobbot.mail.mailer import MailError
 from jobbot.mail.matching import ApplicationIndex, learn_own_message, match_by_thread, remember_thread
@@ -177,7 +177,9 @@ def _dispatch(ctx: AppContext, msg: InboundMessage, index: ApplicationIndex) -> 
     if alert is not None:
         return alert
     app = index.match_sender(msg.from_addr)
-    if app is not None and not msg.is_bounce:
+    # An employer may also be a school or a shop: its newsletters are no reply to the application.
+    if app is not None and not msg.is_bounce and (
+            not msg.mailing_list or msg.from_addr == (app.email_to or "").lower() or about_application(msg)):
         return _handle_reply(ctx, app, msg, strong=False)
     return _Outcome(False)
 

@@ -31,6 +31,7 @@ class InboundMessage(_Frozen):
     body_text: str = ""
     body_html: str = ""
     auto_submitted: bool = False  # machine-generated (Auto-Submitted, Precedence, X-Autoreply, empty Return-Path...)
+    mailing_list: bool = False  # newsletter or list (List-Id, List-Unsubscribe, Precedence: list / bulk)
     is_bounce: bool = False  # permanent delivery failure (DSN 5.x.x / mailer-daemon)
     bounced_recipient: str | None = None
     gm_thread_id: str | None = None  # Gmail X-GM-THRID (decimal)

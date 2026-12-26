@@ -136,6 +136,9 @@ def _msg(raw: bytes) -> InboundMessage:
         (make_raw(body="Non merci."), "unsubscribe"),
         (make_raw(body="Bonjour, nous ne pouvons pas donner une suite favorable à votre candidature."), "rejection"),
         (make_raw(body="Malheureusement, le poste a été pourvu."), "rejection"),
+        (make_raw(body="Bonjour Paul, nous n'avons pas de besoins de ce type ici. Bon courage !\n\nBien à vous,\n"
+                       "Prendre un rendez-vous visio : https://calendly.com/x"), "rejection"),
+        (make_raw(body="Bonjour, choisissez un créneau : https://calendly.com/x\n\nCordialement"), "interview"),
         (make_raw(body="Unfortunately we have decided to move forward with other candidates for this position."),
          "rejection"),
         (make_raw(body="Could you share your availability for a call next week?"), "interview"),
@@ -353,6 +356,24 @@ def test_process_inbox_domain_fallback_and_gmail_thread(mail_ctx, notified, no_a
     assert "interview" in events  # "je vous rappelle" via the Gmail thread id
     assert "note" in events  # unclassified domain match: event only, no status change
     assert mail_ctx.repo.get_application(app.id).status == ApplicationStatus.INTERVIEW
+
+
+@pytest.mark.parametrize(("body", "headers", "status"), [
+    ("Ta dose UL : entretien, visio et bons plans", "List-Id: <newsletter.example>\r\n", ApplicationStatus.APPLIED),
+    ("Votre candidature : proposons un entretien mardi", "List-Unsubscribe: <mailto:x@y.fr>\r\n", ApplicationStatus.INTERVIEW),
+    ("Proposons un entretien mardi", "", ApplicationStatus.INTERVIEW),
+    ("Proposons un entretien mardi", "X-To: 1\r\nPrecedence: bulk\r\n", ApplicationStatus.INTERVIEW),
+])
+def test_newsletters_of_a_contacted_domain_are_no_reply(mail_ctx, notified, no_alerts, body, headers, status):
+    from jobbot.mail.inbox import _dispatch
+    from jobbot.mail.matching import ApplicationIndex
+
+    app = make_app(mail_ctx.repo)
+    domain = app.email_to.rsplit("@", 1)[-1]
+    raw = f"From: Lettre <{"rh" if "X-To" in headers else "info"}@{domain}>\r\nSubject: Bonjour\r\nMessage-ID: <n1@{domain}>\r\n{headers}\r\n{body}"
+    outcome = _dispatch(mail_ctx, _msg(raw.encode()), ApplicationIndex.build(mail_ctx.repo))
+    assert mail_ctx.repo.get_application(app.id).status == status
+    assert outcome.matched is (status == ApplicationStatus.INTERVIEW)
 
 
 def test_process_inbox_platform_notice_and_spam_folder(mail_ctx, notified, no_alerts):
