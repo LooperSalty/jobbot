@@ -125,6 +125,8 @@ def test_unproven_sender_never_gets_the_cv_sent_elsewhere(world, kw):
     (["mx.google.com; spf=pass (google.com: ok) smtp.mailfrom=rh@mail.acme.fr"], True),
     (["mx.google.com; dkim=pass header.i=@evil.com; spf=pass smtp.mailfrom=x@evil.com; dmarc=fail"], False),
     (['mx.google.com; spf=pass smtp.mailfrom="; dmarc=pass "@evil.com'], False),
+    (["mx.google.com; dmarc=pass (p=NONE) header.from=evil.com"], False),
+    (["mx.google.com; dmarc=pass"], False),
     (["mx.google.com; dmarc=fail", "mx.google.com; dmarc=pass"], False),
     (["evil.com; dmarc=pass"], False),
     ([], False),

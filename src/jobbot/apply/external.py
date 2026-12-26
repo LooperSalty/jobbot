@@ -50,6 +50,11 @@ def supported_url(url: str | None) -> bool:
             and not _BOARDS.search(parsed.hostname or "") and detect_ats(url) not in ACCOUNT_REQUIRED)
 
 
+def _reachable(url: str) -> bool:
+    """Checked again after each redirection: the page (and the form's frame) may have led to another host."""
+    return supported_url(url) and resolves_public(urlparse(url).hostname or "")
+
+
 def _all_text(page) -> str:
     return "\n".join(body_text(frame.locator("body"), limit=12000) for frame in page.frames)
 
@@ -110,11 +115,11 @@ class ExternalApplier:
 
     def _apply(self, page, job: JobOffer, docs: TailoredDocuments) -> ApplyResult:
         url = job.apply_url or job.url
-        if not resolves_public(urlparse(url).hostname or ""):
+        if not _reachable(url):
             return _manual("Site introuvable ou non public.")
         response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(1500)
-        if not supported_url(page.url):
+        if not _reachable(page.url):
             return _manual("Redirection vers un site externe non pris en charge.")
         if (response and response.status in (404, 410)) or CLOSED_RE.search(body_text(page, limit=6000)):
             return ApplyResult(ok=False, status=JobStatus.EXPIRED, method=ApplyMethod.EXTERNAL,
@@ -124,7 +129,7 @@ class ExternalApplier:
         dismiss_cookie_banner(page)
         offer_text = f"{page.title()} {_all_text(page)}"
         page = _open_apply_form(self.browser, page)
-        if not supported_url(page.url):
+        if not _reachable(page.url):
             return _manual("Formulaire ouvert sur un site externe non pris en charge.")
         blocker = detect_blocker(page)
         if blocker:
@@ -133,15 +138,21 @@ class ExternalApplier:
         if found is None:
             return _manual("Formulaire de candidature non reconnu.")
         frame, form = found
+        if frame != page.main_frame and not _reachable(frame.url):
+            return _manual("Formulaire ouvert sur un site externe non pris en charge.")
+        ats = detect_ats(frame.url)
+        answerer = self.answerer_factory(job)
+        if ats is None:  # an unknown site's questions never reach the model together with the profile
+            answerer.llm = None
         if not _shows_the_job(job.title, f"{offer_text} {page.title()} {_all_text(page)}"):
             return _manual("Le poste n'apparaît pas sur la page du formulaire : offre peut-être retirée.")
         if not self._required_boxes(form):
             return _manual("Une case obligatoire nécessite ton intervention.")
-        _fill_known_ats(frame, detect_ats(frame.url), self.ctx.profile)
+        _fill_known_ats(frame, ats, self.ctx.profile)
         upload = upload_documents(form, docs)
         # Other checkboxes are never ticked automatically: their choice stays with the user.
         report = fill_fields(form, [f for f in scan_fields(form) if f.kind != "checkbox"],
-                             make_resolver(self.ctx.profile, docs, self.answerer_factory(job)))
+                             make_resolver(self.ctx.profile, docs, answerer))
         missing = [f.label or f.hints or "champ obligatoire" for f in scan_fields(form)
                    if f.required and not f.disabled and not f.is_filled]
         if upload.problems or report.missing or missing:
@@ -152,7 +163,7 @@ class ExternalApplier:
             "(els, names) => els.some(e => Array.from(e.files || []).some(f => names.includes(f.name)))", names)
         if not has_cv:
             return _manual("CV non joint au formulaire : candidature à terminer manuellement.")
-        if not supported_url(page.url) or detect_blocker(page):
+        if not _reachable(page.url) or detect_blocker(page):
             return _manual("Formulaire bloqué ou redirigé : candidature à terminer manuellement.")
         buttons = _submit_buttons(form)
         if len(buttons) != 1 or not buttons[0].is_enabled():

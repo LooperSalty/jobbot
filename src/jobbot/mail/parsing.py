@@ -235,7 +235,7 @@ def bounce_info(msg: Message, from_addr: str, from_name: str, subject: str, text
 
 
 _QUOTED_OR_COMMENT = re.compile(r'"[^"]*"|\([^()]*\)')
-_ALIGNED = re.compile(r"(?:header\.[id]|smtp\.mailfrom)=(?:[^\s@;]*@)?([a-z0-9.-]+)")
+_ALIGNED = re.compile(r"(?:header\.(?:[id]|from)|smtp\.mailfrom)=(?:[^\s@;]*@)?([a-z0-9.-]+)")
 
 
 def is_authenticated(msg: Message, from_addr: str) -> bool:
@@ -246,9 +246,7 @@ def is_authenticated(msg: Message, from_addr: str) -> bool:
         return False
     for part in _QUOTED_OR_COMMENT.sub("", results[0]).split(";")[1:]:
         part = part.strip()
-        if re.match(r"dmarc=pass\b", part):
-            return True
-        if re.match(r"(?:dkim|spf)=pass\b", part) and any(
+        if re.match(r"(?:dmarc|dkim|spf)=pass\b", part) and any(
                 d == domain or domain.endswith("." + d) or d.endswith("." + domain) for d in _ALIGNED.findall(part)):
             return True
     return False
