@@ -325,10 +325,17 @@ jobbot dashboard           # tableau de bord dans le navigateur
 jobbot export              # Excel (ou --format csv) de tout le suivi
 ```
 
-En mode automatique, les formulaires directs hébergés sur Lever et Greenhouse peuvent être envoyés par le bot
-après remplissage et contrôle des champs et du CV (5 candidatures externes par jour par défaut). L'envoi n'est
-compté comme réussi qu'après confirmation affichée par le site. Les autres sites et les formulaires bloqués ou
-incomplets restent à finir à la main ; une confirmation manquante demande une vérification avant toute reprise.
+En mode automatique, le bot remplit et envoie aussi les formulaires des sites d'employeurs (page publique en https avec
+un dépôt de CV et un champ e-mail), dans la limite de `limits.external_per_day` (5 par jour). L'envoi n'est compté comme
+réussi qu'après confirmation affichée par le site. Restent à finir à la main : les sites avec compte, captcha ou contrôle
+anti-robot (Jooble, Indeed, Adzuna, France Travail…), les formulaires en plusieurs étapes, ceux dont un champ obligatoire
+n'a pas de réponse sûre, et tout envoi sans confirmation. Une case obligatoire n'est jamais cochée, sauf l'accord sur les
+données personnelles si tu l'autorises : `jobbot config set external_accept_privacy true`.
+
+Quand un recruteur répond « adressez-vous à Mme X (x@entreprise.fr) », la candidature part aussitôt à cette adresse. Les
+relances y vont aussi, et elle passe en premier pour les prochains envois à cette entreprise. Une adresse personnelle
+(Gmail, Orange…), plusieurs adresses, un simple lien ou un expéditeur non authentifié (DMARC, DKIM ou SPF) donnent une
+notification, sans envoi.
 
 Pour que jobbot tourne tout seul chaque jour :
 

@@ -12,6 +12,7 @@ import respx
 
 from jobbot import clock
 from jobbot.apply import service
+from jobbot.apply.base import ApplyResult
 from jobbot.apply.email_apply import EmailApplier
 from jobbot.apply.lba import (
     APPLY_URL,
@@ -90,7 +91,7 @@ def test_select_skips_duplicates(ctx, make_job):
 
 def test_apply_routes_records_and_reviews(ctx, make_job):
     email_job = store_job(ctx, _job(make_job, 1), score=90)
-    external = store_job(ctx, _job(make_job, 2, apply_method=ApplyMethod.EXTERNAL), score=85)
+    external = store_job(ctx, _job(make_job, 2, apply_method=ApplyMethod.EXTERNAL, url="https://fr.jooble.org/away/1", apply_url="https://fr.jooble.org/away/1"), score=85)
     low = store_job(ctx, _job(make_job, 3), score=50)
     fake = FakeApplier("email", [applied(ApplyMethod.EMAIL, email_to="rh@acme.fr", mid="<a1@gmail.com>")])
     report = _run(ctx, {"email": fake})
@@ -128,6 +129,18 @@ def test_only_unattempted_manual_external_offers_are_retried(ctx, make_job):
     report = _run(ctx, {"external": fake})
     assert report.applied == 1 and fake.calls == [one.id]
     assert ctx.repo.get_job(two.id).status == JobStatus.NEEDS_MANUAL
+
+
+def test_unconfirmed_form_uses_the_quota_and_holds_the_company(ctx, make_job):
+    url = "https://jobs.lever.co/company/123/apply"
+    jobs = [store_job(ctx, _job(make_job, n, url=url, apply_url=url, apply_method=ApplyMethod.EXTERNAL, company=name),
+                      score=90 - n) for n, name in enumerate(("Acme", "Acme", "Autre"))]
+    unsure = ApplyResult(ok=False, status=JobStatus.NEEDS_MANUAL, method=ApplyMethod.EXTERNAL, detail="?", attempted=True)
+    fake = FakeApplier("external", [unsure])
+    _run(with_limits(ctx, external_per_day=1), {"external": fake})
+    assert fake.calls == [jobs[0].id]
+    assert [ctx.repo.get_job(j.id).status for j in jobs] == [JobStatus.NEEDS_MANUAL, JobStatus.SKIPPED,
+                                                             JobStatus.DOCS_READY]
 
 
 def _run(ctx, appliers, **kw):

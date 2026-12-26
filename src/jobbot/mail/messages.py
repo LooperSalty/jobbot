@@ -34,6 +34,7 @@ class InboundMessage(_Frozen):
     is_bounce: bool = False  # permanent delivery failure (DSN 5.x.x / mailer-daemon)
     bounced_recipient: str | None = None
     gm_thread_id: str | None = None  # Gmail X-GM-THRID (decimal)
+    authenticated: bool = False  # the From domain is proven (DMARC, or aligned DKIM / SPF, checked by Gmail)
 
 
 class ReplyClassification(_Frozen):

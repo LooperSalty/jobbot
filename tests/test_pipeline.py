@@ -199,7 +199,8 @@ def test_prepare_takes_automatic_channels_first_within_the_setting(ctx, make_job
 
     from .fixtures.orchestration.fakes import with_limits
 
-    external = store_job(ctx, make_job(external_id="x", company="X", apply_method=ApplyMethod.EXTERNAL),
+    external = store_job(ctx, make_job(external_id="x", company="X", apply_method=ApplyMethod.EXTERNAL,
+                                         url="https://fr.jooble.org/away/1", apply_url="https://fr.jooble.org/away/1"),
                          status=JobStatus.SHORTLISTED, score=95, docs=False)
     email = store_job(ctx, make_job(external_id="e", company="E"), status=JobStatus.SHORTLISTED, score=70,
                       docs=False)

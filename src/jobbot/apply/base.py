@@ -17,6 +17,7 @@ class ApplyResult(BaseModel):
     method: ApplyMethod
     detail: str = ""
     email_to: str | None = None
+    attempted: bool = False  # the form was submitted but the site confirmed nothing
     email_message_id: str | None = None  # when the application was an email (threading for follow-ups)
 
 

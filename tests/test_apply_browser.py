@@ -16,7 +16,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from jobbot import clock
-from jobbot.apply import assisted, browser, formfill, hellowork, linkedin
+from jobbot.apply import assisted, browser, external, formfill, hellowork, linkedin
 from jobbot.apply.external import ExternalApplier, supported_url
 from jobbot.apply.answers import FormAnswerer
 from jobbot.config import Limits
@@ -27,6 +27,7 @@ from jobbot.pacing import Pacer
 FIX = Path(__file__).parent / "fixtures" / "apply"
 LI_JOB = "https://www.linkedin.com/jobs/view/4410135372/"
 HW_JOB = "https://www.hellowork.com/fr-fr/emplois/79006307.html"
+TITLE = "<h1>Développeur Full-Stack React / Node.js (H/F)</h1>"
 ATS_JOB = "https://careers.acme-logiciels.fr/offres/42"
 
 
@@ -94,6 +95,8 @@ def fast(monkeypatch):
     monkeypatch.setattr(assisted, "SETTLE_MS", 50)
     monkeypatch.setattr(assisted, "AFTER_CLICK_MS", 400)
     monkeypatch.setattr(formfill, "TYPEAHEAD_TIMEOUT_MS", 1500)
+    monkeypatch.setattr(external, "CONFIRM_POLLS", 1)
+    monkeypatch.setattr(external, "resolves_public", lambda _host: True)
 
 
 @pytest.fixture
@@ -136,7 +139,7 @@ def has_shot(detail: str) -> bool:
 @pytest.mark.browser
 def test_external_application_submits_and_requires_confirmation(ctx, bctx, server, make_job, docs):
     url = "https://jobs.lever.co/acme/123/apply"
-    html = """<form id="application-form">
+    html = TITLE + """<form id="application-form">
       <label>Full name<input name="name" required></label>
       <label>Email<input type="email" name="email" required></label>
       <label>CV<input type="file" name="resume" required></label>
@@ -152,7 +155,7 @@ def test_external_application_submits_and_requires_confirmation(ctx, bctx, serve
 @pytest.mark.browser
 def test_greenhouse_application_submits(ctx, bctx, server, make_job, docs):
     url = "https://boards.greenhouse.io/acme/jobs/123"
-    server.page(r"^https://boards\.greenhouse\.io/acme/jobs/123$", body="""<form>
+    server.page(r"^https://boards\.greenhouse\.io/acme/jobs/123$", body=TITLE + """<form>
       <label>First name<input id="first_name" required></label>
       <label>Last name<input id="last_name" required></label>
       <label>Email<input id="email" type="email" required></label>
@@ -168,7 +171,7 @@ def test_greenhouse_application_submits(ctx, bctx, server, make_job, docs):
 @pytest.mark.browser
 def test_external_dry_run_does_not_submit(ctx, bctx, server, make_job, docs):
     url = "https://jobs.lever.co/acme/123/apply"
-    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body="""<form>
+    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body=TITLE + """<form>
       <label>Full name<input name="name" required></label>
       <label>Email<input type="email" name="email" required></label>
       <label>CV<input type="file" name="resume" required></label>
@@ -176,13 +179,16 @@ def test_external_dry_run_does_not_submit(ctx, bctx, server, make_job, docs):
     job = make_job(url=url, apply_url=url, apply_method=ApplyMethod.EXTERNAL)
     result = ExternalApplier(ctx, bctx, factory(ctx)).apply(job, docs)
     assert result.ok and result.status == JobStatus.SKIPPED
-    assert not supported_url("https://jobs.lever.co.example.com/acme")
+    assert supported_url("https://careers.acme-logiciels.fr/offres/42")
+    for url in ("http://careers.acme.fr/1", "https://127.0.0.1/1", "https://a:b@acme.fr/1", "https://fr.jooble.org/away/1",
+                "https://fr.indeed.com/viewjob", "https://acme.wd3.myworkdayjobs.com/job/1", None):
+        assert not supported_url(url)
 
 
 @pytest.mark.browser
 def test_external_required_checkbox_stays_for_user(ctx, bctx, server, make_job, docs):
     url = "https://jobs.lever.co/acme/123/apply"
-    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body="""<form>
+    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body=TITLE + """<form>
       <label>Email<input type="email" name="email" required></label>
       <label>CV<input type="file" name="resume" required></label>
       <label>Consent<input type="checkbox" name="consent" required></label>
@@ -195,7 +201,7 @@ def test_external_required_checkbox_stays_for_user(ctx, bctx, server, make_job, 
 @pytest.mark.browser
 def test_external_unconfirmed_submission_is_not_reported_as_sent(ctx, bctx, server, make_job, docs):
     url = "https://jobs.lever.co/acme/123/apply"
-    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body="""<form>
+    server.page(r"^https://jobs\.lever\.co/acme/123/apply$", body=TITLE + """<form>
       <label>Full name<input name="name" required></label>
       <label>Email<input type="email" name="email" required></label>
       <label>CV<input type="file" name="resume" required></label>
@@ -203,7 +209,66 @@ def test_external_unconfirmed_submission_is_not_reported_as_sent(ctx, bctx, serv
       <script>document.querySelector('form').onsubmit=e=>e.preventDefault()</script>""")
     job = make_job(url=url, apply_url=url, apply_method=ApplyMethod.EXTERNAL)
     result = ExternalApplier(live(ctx), bctx, factory(ctx)).apply(job, docs)
-    assert result.status == JobStatus.NEEDS_MANUAL and "confirmation absente" in result.detail
+    assert result.status == JobStatus.NEEDS_MANUAL and "confirmation absente" in result.detail and result.attempted
+
+
+EMPLOYER_JOB = "https://careers.acme-logiciels.fr/offres/42"
+EMPLOYER_PAGE = TITLE + """<form id="news"><input type="email" name="newsletter" required><button>Envoyer</button></form>
+  <form id="apply"><label>Prénom<input name="prenom" required></label><label>Nom<input name="nom" required></label>
+  <label>E-mail<input type="email" name="email" required></label><label>CV<input type="file" name="cv" required></label>
+  %s<button type="button">Postuler avec LinkedIn</button><button>Envoyer ma candidature</button></form>
+  <script>document.querySelector('#apply').onsubmit = e => { e.preventDefault();
+    const f = new FormData(e.target); fetch('/__test/submit', {method: 'POST', body: JSON.stringify({
+      nom: f.get('nom'), cv: f.get('cv').name, rgpd: f.get('rgpd'), news: document.querySelector('#news input').value})});
+    document.body.innerHTML = '<p>Votre candidature a bien été enregistrée</p>'; };</script>"""
+
+
+def _employer(ctx, bctx, server, make_job, docs, extra="", status=200, **settings):
+    server.page(r"^https://careers\.acme-logiciels\.fr/offres/42$", body=EMPLOYER_PAGE % extra, status=status)
+    c = dataclasses.replace(live(ctx), settings=ctx.settings.model_copy(update=settings))
+    job = make_job(url=EMPLOYER_JOB, apply_url=EMPLOYER_JOB, apply_method=ApplyMethod.EXTERNAL)
+    return ExternalApplier(c, bctx, factory(c)).apply(job, docs)
+
+
+@pytest.mark.browser
+def test_employer_site_only_its_application_form_is_sent(ctx, bctx, server, make_job, docs):
+    result = _employer(ctx, bctx, server, make_job, docs)
+    assert result.status == JobStatus.APPLIED and "careers.acme-logiciels.fr" in result.detail
+    assert server.json("submit") == [{"nom": "DUPONT", "cv": "CV_Jean_DUPONT.pdf", "rgpd": None, "news": ""}]
+    assert not bctx.pages
+
+
+@pytest.mark.browser
+def test_general_form_shown_instead_of_the_offer_stays_manual(ctx, bctx, server, make_job, docs, monkeypatch):
+    monkeypatch.setitem(globals(), "EMPLOYER_PAGE", EMPLOYER_PAGE.replace(TITLE, "<h1>Candidature spontanée</h1>"))
+    result = _employer(ctx, bctx, server, make_job, docs)
+    assert result.status == JobStatus.NEEDS_MANUAL and "offre peut-être retirée" in result.detail
+    assert not server.json("submit")
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(("label", "allowed", "sent"), [
+    ("J'accepte le traitement de mes données personnelles", False, False),
+    ("J'accepte le traitement de mes données personnelles", True, True),
+    ("J'accepte la politique de confidentialité et la newsletter", True, False),
+    ("Je certifie l'exactitude des informations", True, False),
+])
+def test_only_an_authorised_privacy_box_is_ticked(ctx, bctx, server, make_job, docs, label, allowed, sent):
+    box = f'<label>{label}<input type="checkbox" name="rgpd" required></label>'
+    result = _employer(ctx, bctx, server, make_job, docs, box, external_accept_privacy=allowed)
+    assert (result.status == JobStatus.APPLIED) is sent and bool(server.json("submit")) is sent
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize(("extra", "status", "why"), [
+    ("<label>Numéro de dossier interne<input name='x' required></label>", 200, "à vérifier"),
+    ("", 403, "robots"),
+    ("<iframe src='https://challenges.cloudflare.com/x' width=300 height=80></iframe>", 200, "captcha"),
+])
+def test_employer_site_unsure_or_protected_stays_manual(ctx, bctx, server, make_job, docs, extra, status, why):
+    result = _employer(ctx, bctx, server, make_job, docs, extra, status)
+    assert result.status == JobStatus.NEEDS_MANUAL and why in result.detail
+    assert not server.json("submit")
 
 
 # --------------------------------------------------------------------------- LinkedIn

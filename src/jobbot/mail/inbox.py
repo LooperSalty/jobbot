@@ -226,7 +226,7 @@ def _handle_reply(ctx: AppContext, app: Application, msg: InboundMessage, *, str
         try:
             from jobbot.mail.redirect import follow_redirect
 
-            continuation = follow_redirect(ctx, app, msg, strong=strong)
+            continuation = follow_redirect(ctx, app, msg, strong=strong, category=cls.category)
             if continuation:
                 line += f" — {continuation}"
         except Exception:

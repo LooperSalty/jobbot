@@ -267,7 +267,9 @@ def _event(ctx: AppContext, app: Application, kind: str, detail: str) -> None:
 
 
 def _thread_chain(app: Application) -> list[str]:
-    ids = ([app.email_message_id] if app.email_message_id else []) + list(app.email_thread_ids)
+    """Message-IDs of the current conversation: from its first e-mail (a redirected application starts a new one)."""
+    first, ids = app.email_message_id, list(app.email_thread_ids)
+    ids = ids[ids.index(first):] if first in ids else [first, *ids]
     return list(dict.fromkeys(i for i in ids if i))
 
 
@@ -354,7 +356,9 @@ def _send(
         return "sent", f"[simulation] Relance n°{number} préparée : {_label(app)} ({app.email_to})"
     pacer.record(CHANNEL, True, f"relance {number} → {app.email_to}")
     updated = app.model_copy(update={
-        "followup_count": number, "email_thread_ids": [*_thread_chain(app), sent.message_id],
+        "followup_count": number, "email_thread_ids": list(dict.fromkeys(
+            [*(app.email_thread_ids if app.email_message_id in app.email_thread_ids else _thread_chain(app)),
+             sent.message_id])),
         "last_contact_at": now, "status": ApplicationStatus.FOLLOWED_UP,
     })
     nxt = compute_next_followup(updated, ctx.settings.followup, after=now)

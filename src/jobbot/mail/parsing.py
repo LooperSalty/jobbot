@@ -231,6 +231,29 @@ def bounce_info(msg: Message, from_addr: str, from_name: str, subject: str, text
                       original_id=_original_message_id(msg))
 
 
+# --------------------------------------------------------------------------- sender authentication
+
+
+_QUOTED_OR_COMMENT = re.compile(r'"[^"]*"|\([^()]*\)')
+_ALIGNED = re.compile(r"(?:header\.[id]|smtp\.mailfrom)=(?:[^\s@;]*@)?([a-z0-9.-]+)")
+
+
+def is_authenticated(msg: Message, from_addr: str) -> bool:
+    """The From domain is proven by Gmail's own (topmost) Authentication-Results: DMARC, or aligned DKIM / SPF."""
+    results = [" ".join(str(v).split()).lower() for v in msg.get_all("Authentication-Results") or []]
+    domain = from_addr.rsplit("@", 1)[-1]
+    if not domain or not results or not results[0].startswith("mx.google.com;"):
+        return False
+    for part in _QUOTED_OR_COMMENT.sub("", results[0]).split(";")[1:]:
+        part = part.strip()
+        if re.match(r"dmarc=pass\b", part):
+            return True
+        if re.match(r"(?:dkim|spf)=pass\b", part) and any(
+                d == domain or domain.endswith("." + d) or d.endswith("." + domain) for d in _ALIGNED.findall(part)):
+            return True
+    return False
+
+
 # --------------------------------------------------------------------------- entry point
 
 
@@ -261,4 +284,5 @@ def parse_message(raw: bytes, *, uid: int, folder: str, gm_thread_id: str | None
         is_bounce=bounce.hard,
         bounced_recipient=bounce.recipient,
         gm_thread_id=gm_thread_id,
+        authenticated=is_authenticated(msg, from_addr),
     )

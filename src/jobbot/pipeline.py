@@ -171,6 +171,7 @@ def _prepare_one(ctx: AppContext, job: JobOffer) -> tuple[str, str]:
 def _preparation_queue(ctx: AppContext) -> list[JobOffer]:
     """SHORTLISTED jobs sent the same day once their documents are ready first (auto mode, an automatic channel,
     a score high enough to go without validation), then the others; best score first inside each group."""
+    from jobbot.apply.external import supported_url
     from jobbot.apply.service import channel_of
     from jobbot.preferences import effective_mode
 
@@ -178,7 +179,8 @@ def _preparation_queue(ctx: AppContext) -> list[JobOffer]:
     threshold = ctx.settings.thresholds.auto_apply_min_score
 
     def sent_today(job: JobOffer) -> bool:
-        return auto and channel_of(job) != "external" and (job.match_score or 0) >= threshold
+        reachable = channel_of(job) != "external" or supported_url(job.apply_url or job.url)
+        return auto and reachable and (job.match_score or 0) >= threshold
 
     return sorted(ctx.repo.list_jobs(JobStatus.SHORTLISTED), key=lambda job: not sent_today(job))  # stable
 

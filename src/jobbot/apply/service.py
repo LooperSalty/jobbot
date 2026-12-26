@@ -41,6 +41,7 @@ CHANNEL_BY_METHOD = {
 EXTERNAL_DETAIL = ("Candidature sur le site de l'employeur : documents prêts, lien dans le tableau de bord "
                    "(lance « jobbot assist » pour le pré-remplissage).")
 MAX_NOTE_CHARS = 500
+UNCONFIRMED_PREFIX = "external:unconfirmed:"  # + company key → date of a form sent without confirmation
 _QUOTA_RE = re.compile(r"quota", re.I)
 _LOGIN_RE = re.compile(r"jobbot login|limite quotidienne", re.I)  # also LinkedIn's own daily cap: retry tomorrow
 # The machine lost its network (DNS / connection down): the offer is fine, try it again at the next run.
@@ -91,6 +92,9 @@ def dedup_reason(ctx: AppContext, job: JobOffer) -> tuple[str, JobStatus] | None
     if ctx.repo.recently_applied_to_company(job.company, RECENT_COMPANY_DAYS):
         return (f"candidature déjà envoyée à {job.company} il y a moins de {RECENT_COMPANY_DAYS} jours",
                 JobStatus.SKIPPED)
+    unconfirmed = clock.parse_dt(ctx.repo.kv_get(UNCONFIRMED_PREFIX + key)) if key else None
+    if unconfirmed and clock.now() - unconfirmed < timedelta(days=RECENT_COMPANY_DAYS):
+        return f"formulaire déjà envoyé à {job.company} sans confirmation : à vérifier", JobStatus.SKIPPED
     return None
 
 
@@ -101,7 +105,8 @@ def _candidates(ctx: AppContext, job_ids: list[str] | None, details: list[str]) 
         ready = ctx.repo.list_jobs(QUEUE_STATUSES)
         # Only reconsider the old generic manual handoff, never a form already attempted or uncertain.
         waiting = [job for job in ctx.repo.list_jobs(JobStatus.NEEDS_MANUAL)
-                   if job.raw.get("apply_detail") == EXTERNAL_DETAIL and supported_url(job.apply_url or job.url)]
+                   if job.raw.get("apply_detail") == EXTERNAL_DETAIL and supported_url(job.apply_url or job.url)
+                   and (job.match_score or 0) >= ctx.settings.thresholds.auto_apply_min_score]
         return [*ready, *waiting]
     jobs: list[JobOffer] = []
     for job_id in dict.fromkeys(job_ids):
@@ -376,8 +381,10 @@ def _submit(ctx: AppContext, job: JobOffer, channel: str, res: _Resources) -> tu
         if _network_outage(result) and _note_network_retry(ctx, job, result.detail):
             return "failed", f"{problem} : offre mise de côté après {MAX_NETWORK_RETRIES} essais"
         return "skipped", f"{problem} (sera retentée)"
-    if result.status in (JobStatus.APPLIED, JobStatus.FAILED):
-        res.pacer.record(channel, result.status == JobStatus.APPLIED, truncate(f"{job.id} {result.detail}", 200))
+    if result.attempted and normalize_company(job.company):
+        ctx.repo.kv_set(UNCONFIRMED_PREFIX + normalize_company(job.company), clock.iso(clock.now()) or "")
+    if result.attempted or result.status in (JobStatus.APPLIED, JobStatus.FAILED):
+        res.pacer.record(channel, result.attempted or result.status == JobStatus.APPLIED, truncate(f"{job.id} {result.detail}", 200))
     return _outcome(ctx, job, result, docs), result.detail
 
 

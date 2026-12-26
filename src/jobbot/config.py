@@ -187,7 +187,7 @@ class Limits(Frozen):
     hellowork_per_day: int = 10
     lba_per_day: int = 20
     email_applications_per_day: int = 30
-    external_per_day: int = 5  # offres sur les plateformes externes prises en charge
+    external_per_day: int = 5  # sites des employeurs et formulaires ATS
     spontaneous_per_day: int = 20  # used when the ramp below is disabled
     spontaneous_ramp: SpontaneousRamp = Field(default_factory=SpontaneousRamp)
     followups_per_day: int = 10
@@ -244,6 +244,7 @@ class Settings(Frozen):
     setup_date: str | None = None  # ISO date of the first completed setup (warm-up reference)
     headless: bool = False  # browser automation visible by default (safer + you can watch)
     browser_channel: str | None = "chrome"  # use installed Chrome; None → bundled Chromium
+    external_accept_privacy: bool = False  # employers' forms: tick the required « données personnelles » consent
     language: str = "fr"
     llm: LLMSettings = Field(default_factory=LLMSettings)
     limits: Limits = Field(default_factory=Limits)
