@@ -119,10 +119,10 @@ def _replace(ctx: AppContext, job: JobOffer, twin: JobOffer) -> bool:
     if len(full.description or "") < DETAILS_MIN_CHARS or full.status in (JobStatus.EXPIRED, JobStatus.FAILED):
         return False
     set_job_status(ctx, job, JobStatus.SKIPPED, f"Offre d'origine trouvée sur HelloWork : {twin.url}")
-    # Never scored, set aside as a copy of the Jooble offer, or rejected on its short card: judged on its own text.
+    # Never scored, set aside as a copy of the Jooble offer, or rejected earlier (on a short card or under other
+    # search criteria): judged on its own text and the current profile.
     copy = full.status == JobStatus.SKIPPED and any("Doublon" in reason for reason in full.match_reasons)
-    on_card = full.status == JobStatus.FILTERED_OUT and len(stored.description or "") < DETAILS_MIN_CHARS
-    if full.status == JobStatus.NEW or copy or on_card:
+    if full.status in (JobStatus.NEW, JobStatus.FILTERED_OUT) or copy:
         ctx.repo.update_job_status(full.id, JobStatus.NEW)
         score_one(ctx, ctx.repo.get_job(full.id) or full)
     return True

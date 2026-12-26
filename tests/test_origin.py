@@ -60,13 +60,20 @@ def test_original_replaces_the_jooble_copy_and_is_scored(ctx, make, monkeypatch)
     assert stored.match_score is not None and stored.status != JobStatus.NEW and "débutants" in stored.description
 
 
-def test_known_original_needs_no_search_and_keeps_its_verdict(ctx, make, monkeypatch):
+def test_known_original_needs_no_search_and_is_judged_again(ctx, make, monkeypatch):
+    _known_original(ctx, make, monkeypatch, "Développement React. " * 40, rejected=False)
+
+def test_known_original_still_unsuitable_stays_rejected(ctx, make, monkeypatch):
+    _known_original(ctx, make, monkeypatch, "Expérience de 10 ans exigée en développement React. " * 12, rejected=True)
+
+
+def _known_original(ctx, make, monkeypatch, description, *, rejected):
     _waiting(ctx, make("jooble", 1))
-    known = _waiting(ctx, make("hellowork", 2, location="54000 Nancy", description="Annonce complète. " * 40),
+    known = _waiting(ctx, make("hellowork", 2, location="54000 Nancy", description=description),
                      JobStatus.FILTERED_OUT)
     source = _use(monkeypatch, HelloWork())
     assert origin.find_original_offers(ctx) == 1 and not source.queries
-    assert ctx.repo.get_job(known.id).status == JobStatus.FILTERED_OUT
+    assert (ctx.repo.get_job(known.id).status == JobStatus.FILTERED_OUT) is rejected
 
 
 @pytest.mark.parametrize("other", [
