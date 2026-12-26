@@ -37,6 +37,9 @@ _SUBMIT = re.compile(r"postul|candidat|envoy|soumet|submit|apply|\bsend\b|valide
 _THIRD_PARTY = re.compile(r"\b(?:avec|with|via)\b", re.I)  # « Postuler avec LinkedIn »
 _PRIVACY = re.compile(r"donnees (?:a caractere )?personnelles|rgpd|gdpr|confidentialite|privacy|personal data")
 _OTHER_CONSENT = re.compile(r"newsletter|certif|attest|partenaire|partner|commercial|marketing|conditions generales|terms")
+# Hosts whose form questions may reach the model together with the profile (the whole host is the platform's own).
+_TRUSTED_ATS = re.compile(r"(?:^|\.)(?:greenhouse\.io|lever\.co|teamtailor\.com|flatchr\.io|smartrecruiters\.com|"
+                          r"workable\.com|recruitee\.com|taleez\.com|digitalrecruiters\.com|jobaffinity\.fr)$")
 _TITLE_NOISE = frozenset({"alternance", "alternant", "alternante", "apprentissage", "apprenti", "stage", "stagiaire",
                           "junior", "confirme", "avec", "pour", "dans"})
 CONFIRM_POLLS = 8  # seconds
@@ -48,6 +51,10 @@ def supported_url(url: str | None) -> bool:
     parsed = urlparse(url)
     return (parsed.scheme == "https" and not parsed.username and not parsed.password
             and not _BOARDS.search(parsed.hostname or "") and detect_ats(url) not in ACCOUNT_REQUIRED)
+
+
+def _trusted_ats(*urls: str) -> bool:
+    return all(_TRUSTED_ATS.search(urlparse(u).hostname or "") for u in urls)
 
 
 def _reachable(url: str) -> bool:
@@ -142,7 +149,8 @@ class ExternalApplier:
             return _manual("Formulaire ouvert sur un site externe non pris en charge.")
         ats = detect_ats(frame.url)
         answerer = self.answerer_factory(job)
-        if ats is None:  # an unknown site's questions never reach the model together with the profile
+        form_host = urlparse(frame.url).hostname
+        if not _trusted_ats(page.url, frame.url):  # an unknown site's questions never reach the model together with the profile
             answerer.llm = None
         if not _shows_the_job(job.title, f"{offer_text} {page.title()} {_all_text(page)}"):
             return _manual("Le poste n'apparaît pas sur la page du formulaire : offre peut-être retirée.")
@@ -163,7 +171,7 @@ class ExternalApplier:
             "(els, names) => els.some(e => Array.from(e.files || []).some(f => names.includes(f.name)))", names)
         if not has_cv:
             return _manual("CV non joint au formulaire : candidature à terminer manuellement.")
-        if not _reachable(page.url) or detect_blocker(page):
+        if urlparse(frame.url).hostname != form_host or not _reachable(page.url) or detect_blocker(page):
             return _manual("Formulaire bloqué ou redirigé : candidature à terminer manuellement.")
         buttons = _submit_buttons(form)
         if len(buttons) != 1 or not buttons[0].is_enabled():

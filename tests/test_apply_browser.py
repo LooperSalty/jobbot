@@ -249,6 +249,12 @@ def test_unknown_site_questions_never_reach_the_model(ctx, bctx, server, make_jo
     assert result.status == JobStatus.NEEDS_MANUAL and not calls and not server.json("submit")
 
 
+def test_only_the_host_makes_a_trusted_ats():
+    assert external._trusted_ats("https://jobs.lever.co/acme/1", "https://boards.greenhouse.io/x")
+    for url in ("https://evil.example/?gh_jid=1", "https://evil.example/jobs.lever.co", "https://jobs.lever.co.evil.example/1"):
+        assert not external._trusted_ats("https://jobs.lever.co/acme/1", url)
+
+
 @pytest.mark.browser
 def test_private_host_is_refused(ctx, bctx, server, make_job, docs, monkeypatch):
     monkeypatch.setattr(external, "resolves_public", lambda _host: False)
