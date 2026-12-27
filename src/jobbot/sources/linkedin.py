@@ -67,6 +67,10 @@ _ALTERNANCE_RE = re.compile(
 _ALTERNANCE_DESC_RE = re.compile(  # stricter: "3 alternants dans l'équipe" must not make a CDI an alternance
     r"\b(alternance|apprentissage|professionnalisation|apprenticeship|work[\s-]?study|ausbildung|duales?\s+studium)\b"
 )
+_CONTRACT_NOISE_RE = re.compile(  # "hors stage et alternance", "propice à l'apprentissage", "freelance not accepted"
+    r"\bhors\s+(?:stages?|alternance|apprentissage)(?:\s*(?:,|/|et|ou)\s*(?:stages?|alternance|apprentissage)\b)*|"
+    r"\bpropice\s+a\s+l'apprentissage\b|\bfreelance\b[^.]{0,30}\bnot\s+accepted\b"
+)
 _INTERNSHIP_RE = re.compile(r"\b(stage|stagiaire|internship|intern|pfe)\b")
 _EXPLICIT_CONTRACTS = (
     (re.compile(r"\bcdi\b"), ContractType.CDI),
@@ -87,7 +91,7 @@ def _fold(text: str | None) -> str:
 def guess_contract_type(title: str, description: str = "", employment_type: str | None = None,
                         seniority: str | None = None) -> ContractType:
     """Contract type from free text (title first, then description, then LinkedIn criteria)."""
-    title_f, desc_f = _fold(title), _fold(description)
+    title_f, desc_f = _fold(title), _CONTRACT_NOISE_RE.sub(" ", _fold(description))
     if _ALTERNANCE_RE.search(title_f):
         return ContractType.ALTERNANCE
     if _INTERNSHIP_RE.search(title_f):

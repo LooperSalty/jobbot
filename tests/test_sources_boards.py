@@ -278,6 +278,19 @@ def test_li_guess_contract_type(title, desc, etype, level, expected):
     assert li.guess_contract_type(title, desc, etype, level) is expected
 
 
+@pytest.mark.parametrize("desc, expected", [
+    ("Au moins 3 ans d’expérience professionnelle, hors stage et alternance. Salaire en CDI", ContractType.CDI),
+    ("2 ans d'expérience, hors stages et alternance, en Java. CDI 36,5h avec 9 RTT par an", ContractType.CDI),
+    ("4 ans d'expérience (hors stage et alternance) en C#", ContractType.OTHER),
+    ("Un CDI. Un environnement bienveillant, propice à l’apprentissage et à la réussite", ContractType.CDI),
+    ("Internal position. ( Freelance or full remote not accepted )", ContractType.OTHER),
+    ("Expérience hors stage exigée. Poste en alternance de 24 mois", ContractType.ALTERNANCE),
+    ("Contrat : apprentissage de 24 mois", ContractType.ALTERNANCE),
+])
+def test_li_contract_ignores_excluded_or_unrelated_mentions(desc, expected):
+    assert li.guess_contract_type("Développeur C#", desc) is expected
+
+
 def test_li_detect_remote():
     assert li.detect_remote("Poste en full remote") is True
     assert li.detect_remote("Télétravail complet possible") is True
