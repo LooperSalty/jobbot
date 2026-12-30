@@ -320,6 +320,7 @@ jobbot night               # nuit : entreprises + adresses, priorités, dossiers
 jobbot status              # résumé : offres, candidatures, quotas du jour, files d'attente, dernière nuit
 jobbot assist              # offres « à finir à la main » : ouvertes et pré-remplies, tu cliques « Envoyer »
 jobbot prep 12             # fiche de préparation de l'entretien de la candidature n° 12
+jobbot mock 12             # entretien blanc pour la candidature n° 12 : 7 questions, chaque réponse notée sur 100
 jobbot report              # rapport de la semaine en cours (--precedente : semaine dernière complète)
 jobbot dashboard           # tableau de bord dans le navigateur
 jobbot export              # Excel (ou --format csv) de tout le suivi
@@ -461,6 +462,10 @@ La Bonne Alternance), jobbot te prévient et écrit `output/entretiens/<date>-<e
 Pour la générer ou la refaire à la main : `jobbot prep <id>` ou le bouton de la page « Entretiens » du tableau de
 bord. Pour désactiver la fiche automatique : `jobbot config set reports.interview_prep false`.
 
+**Entretien blanc** : `jobbot mock <id>` te pose 7 questions écrites pour l'offre, dans le terminal. Chaque réponse est
+notée sur 100, avec ce qui manque et une meilleure réponse tirée de ton profil. Le bilan est gardé dans
+`output/entretiens/`. Sans IA, les questions sont posées mais pas notées.
+
 ### Rapport de la semaine
 
 Chaque lundi (réglage `reports.weekly_report_day`, 0 = lundi … 6 = dimanche), le premier `jobbot run` écrit
@@ -535,7 +540,7 @@ publiées sur le site.
 |---|---|---|
 | `outreach.allow_nominative` | `true` | `false` : uniquement des adresses de fonction (`recrutement@`, `rh@`, `contact@`), jamais celle d'une personne. |
 | `outreach.allow_employee_search` | `true` | `false` : pas de recherche de salariés (pages équipe, moteurs de recherche, personnes Hunter) ; restent les adresses publiées sur le site et les dirigeants du registre. Cette recherche n'a lieu que si aucune adresse de recrutement n'a été trouvée. |
-| `outreach.allow_unverified_guesses` | `true` | `false` : une adresse devinée n'est utilisée que si Hunter l'a vérifiée. |
+| `outreach.allow_unverified_guesses` | `false` | `false` : une adresse devinée n'est utilisée que si Hunter l'a vérifiée. `true` : envoyée même sans vérification (beaucoup de rebonds). |
 | `outreach.max_unverified_per_day` | 8 | Nombre maximum d'envois par jour à des adresses devinées non vérifiées. |
 | `outreach.max_bounce_rate` | 0,08 | Au-delà de 8 % de rebonds sur 30 jours, les adresses devinées sont **mises en pause** (l'adresse vérifiée suivante est utilisée, sinon l'entreprise attend). |
 | `outreach.max_attempts_per_company` | 2 | Après un rebond, l'adresse suivante est essayée (nouvelle candidature, mêmes documents), dans cette limite. Une adresse en échec n'est jamais réutilisée. |
@@ -808,7 +813,10 @@ En `--dry-run`, rien n'est envoyé (les e-mails sont écrits dans `output/outbox
   `night.search_backoff_hours` (6 h) : Clearbit, noms de domaine devinés + DNS + SIREN, Wikidata et Brave (si
   `BRAVE_API_KEY`) prennent le relais. `jobbot doctor` montre l'état (« SearXNG ») et la dernière nuit.
 - Brave Search facture chaque requête au-delà du crédit de ta formule : jobbot n'en envoie jamais plus de
-  `night.max_brave_queries` (900) par mois, jour et nuit confondus ; au-delà, DuckDuckGo prend le relais.
+  `night.max_brave_queries` (900) par mois, jour et nuit confondus ; au-delà, Bing est lu avec
+  [Obscura](https://github.com/h4ckf0r0day/obscura) (navigateur sans interface, commande `obscura` dans le PATH ou
+  `~/.local/bin`) s'il est installé : `night.max_browser_queries` (200) par jour, une page à la fois, pause de 6 h si Bing
+  renvoie des résultats sans rapport. DuckDuckGo reste le dernier recours.
   `jobbot doctor` affiche la consommation du mois.
 
 ### 12.8 Dépannage du serveur

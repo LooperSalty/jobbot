@@ -62,7 +62,7 @@ def test_contact_quality(make_company, profile, repo, contact, raw, points):
     base = _company(make_company, contacts=[RECRUIT], raw={}, latitude=None, longitude=None, naf_code="70.22Z")
     probe = _company(make_company, contacts=[contact], raw=raw, latitude=None, longitude=None, naf_code="70.22Z")
     reference, _ = _score(base, profile, repo)
-    score, _ = _score(probe, profile, repo)
+    score, _ = _score(probe, profile, repo, cfg=OutreachSettings(allow_unverified_guesses=True))
     assert score == max(1, reference - 20 + points)
 
 

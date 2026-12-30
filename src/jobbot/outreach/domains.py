@@ -50,6 +50,8 @@ DDG_MIN_INTERVAL_S = 25.0
 DDG_BLOCK_S = 3600.0
 DDG_MAX_PER_RUN = 10
 LEGAL_PATHS = ("/mentions-legales", "/mentions-legales/", "/fr/mentions-legales")
+CONTACT_PATHS = ("/contact", "/nous-contacter")
+PAGE_TEXT_CHARS = 200_000
 PARKING_WORDS = ("domaine à vendre", "domain is for sale", "this domain may be for sale", "sedo.com",
                  "afternic", "dan.com", "parkingcrew", "domaine en vente")
 DIRECTORY_HOSTS = frozenset({
@@ -66,6 +68,7 @@ _DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[
 _SIREN_STRIP = re.compile(r"[\s\u00a0\u202f.\-]")  # spaces, (narrow) no-break spaces, dots, hyphens
 _TAG_RE = re.compile(r"<[^>]+>")
 _LEGAL_HREF = re.compile(r'href="([^"]*(?:mention|legal|cgu|cgv)[^"]*)"', re.I)
+_CONTACT_HREF = re.compile(r'href="([^"]*contact[^"]*)"', re.I)
 
 _SITE_THROTTLE = HostThrottle(1.0)
 
@@ -125,11 +128,16 @@ def _ascii(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
+def _slug_base(name: str) -> str:
+    """'NANCY SERVICES SAS' → 'nancyservices'."""
+    return re.sub(r"[^a-z0-9]+", "", _LEGAL_FORMS.sub(" ", _ascii(name)))
+
+
 def slug_candidates(names: list[str]) -> list[str]:
     out: list[str] = []
     for name in names[:3]:
         plain = _LEGAL_FORMS.sub(" ", _ascii(name))
-        base = re.sub(r"[^a-z0-9]+", "", plain)
+        base = _slug_base(name)
         dashed = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
         if len(base) < 3:
             continue
@@ -176,36 +184,55 @@ def fetch_home(client: httpx.Client, domain: str) -> tuple[str, str] | None:
     return home
 
 
-def _legal_pages(client: httpx.Client, home_url: str, home_html: str) -> list[str]:
-    links = list(dict.fromkeys(_LEGAL_HREF.findall(home_html)))[:2] or list(LEGAL_PATHS)
+def _linked_pages(client: httpx.Client, home_url: str, home_html: str, href: re.Pattern[str],
+                  fallback: tuple[str, ...]) -> list[str]:
+    """Up to 2 pages of the site linked from its home page (``href``), else the ``fallback`` paths."""
     home_host = urlparse(home_url).hostname
+    found = (urljoin(home_url, htmlmod.unescape(link)) for link in href.findall(home_html))
+    links = list(dict.fromkeys(u for u in found if urlparse(u).hostname == home_host))[:2]
     pages: list[str] = []
-    for link in links:
-        url = urljoin(home_url, htmlmod.unescape(link))
-        if urlparse(url).hostname != home_host:
-            continue
+    for url in links or [urljoin(home_url, path) for path in fallback]:
         page = fetch_html(client, url)
         if page is not None:
             pages.append(page[1])
     return pages
 
 
-def _name_confidence(pages: list[str], names: list[str], postcode: str | None) -> float:
-    text = " ".join(_TAG_RE.sub(" ", p) for p in pages)[:200_000]
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", _ascii(text)))
+
+
+def _names_city(text: str, city: str | None) -> bool:
+    wanted = re.sub(r"\s+\d+$", "", _words(city or ""))  # offers write « Metz - 57 »
+    return len(wanted) >= 3 and f" {wanted} " in f" {_words(text)} "
+
+
+def _is_own_domain(host: str, names: list[str]) -> bool:
+    """The domain is exactly one of the company's names (tiime.fr for TIIME), not merely close to it."""
+    stem = re.sub(r"[^a-z0-9]+", "", host.rsplit(".", 1)[0])
+    return len(stem) >= 4 and stem in {_slug_base(n) for n in names}
+
+
+def _name_confidence(pages: list[str], names: list[str], postcode: str | None, city: str | None = None) -> float:
+    """The name alone never reaches ``MIN_NAME_CONFIDENCE`` (namesakes): the postcode, or ``city``, must back it."""
+    text = " ".join(_TAG_RE.sub(" ", p)[:PAGE_TEXT_CHARS] for p in pages)
     lowered = text.lower()
     if any(word in lowered for word in PARKING_WORDS):
         return 0.0
+    bare = [b for n in names if len(b := _words(_LEGAL_FORMS.sub(" ", _ascii(n)))) >= 4]  # sites omit « SAS »
     name_score = max(
-        (fuzz.partial_ratio(n, text, processor=default_process) for n in names if len(n) >= 3), default=0.0
+        (fuzz.partial_ratio(n, text, processor=default_process) for n in [*names, *bare] if len(n) >= 3), default=0.0
     ) / 100
-    bonus = 0.2 if postcode and postcode in text else 0.0
+    bonus = 0.2 if postcode and postcode in text else 0.1 if _names_city(text, city) else 0.0
     return min(0.9, 0.7 * name_score + bonus)
 
 
 def verify_domain(
-    client: httpx.Client, domain: str, siren: str | None, names: list[str], postcode: str | None
+    client: httpx.Client, domain: str, siren: str | None, names: list[str], postcode: str | None,
+    city: str | None = None,
 ) -> tuple[float, str]:
-    """(confidence 0..1, final host). 1.0 means the SIREN was found on the site."""
+    """(confidence 0..1, final host). 1.0 means the SIREN was found on the site. ``city`` counts only when the
+    domain is the company's own name; the contact page is read when home and legal notice are not enough."""
     home = fetch_home(client, domain)
     if home is None:
         return 0.0, domain
@@ -214,10 +241,17 @@ def verify_domain(
         return 0.0, final_host
     if siren and page_has_siren(home[1], siren):
         return 1.0, final_host
-    pages = [home[1], *_legal_pages(client, home[0], home[1])]
+    pages = [home[1], *_linked_pages(client, home[0], home[1], _LEGAL_HREF, LEGAL_PATHS)]
     if siren and any(page_has_siren(p, siren) for p in pages[1:]):
         return 1.0, final_host
-    return _name_confidence(pages, names, postcode), final_host
+    own_city = city if _is_own_domain(final_host, names) else None
+    score = _name_confidence(pages, names, postcode, own_city)
+    if score >= MIN_NAME_CONFIDENCE or score + 0.2 < MIN_NAME_CONFIDENCE:  # settled, or an address cannot save it
+        return score, final_host
+    contact = _linked_pages(client, home[0], home[1], _CONTACT_HREF, CONTACT_PATHS)
+    if siren and any(page_has_siren(p, siren) for p in contact):
+        return 1.0, final_host
+    return _name_confidence([*pages, *contact], names, postcode, own_city), final_host
 
 
 # --------------------------------------------------------------------------- candidate providers
@@ -262,9 +296,9 @@ def _hosts_from_urls(urls: list[str]) -> list[str]:
     return list(dict.fromkeys(h for h in hosts if h and not is_directory_host(h)))[:3]
 
 
-def _brave(client: httpx.Client, query: str, brave: BraveEngine) -> list[str]:
-    if not brave.take():  # monthly budget spent: the free providers carry on
-        return []
+def _brave(client: httpx.Client, query: str, brave: BraveEngine, name: str) -> list[str]:
+    if not brave.take():  # monthly budget spent: Bing through the headless browser, else the free providers
+        return _hosts_from_urls([url for url, _ in brave.browser.search(query, name)]) if brave.browser else []
     resp = request_with_retry(
         client, "GET", BRAVE_URL, retries=0,
         params={"q": query, "country": "FR", "search_lang": "fr", "count": 10},
@@ -339,7 +373,7 @@ def _providers(
         providers.append(("searxng", True,
                           lambda c: _hosts_from_urls([u for u, _ in searxng_search(c, search_url, query)])))
     if brave is not None:
-        providers.append(("brave", True, lambda c: _brave(c, query, brave)))
+        providers.append(("brave", True, lambda c: _brave(c, query, brave, names[0])))
     providers.append(("duckduckgo", True, lambda c: _ddg(c, query)))
     return providers
 
@@ -372,7 +406,8 @@ def find_domain_verified(
                 if domain in tried or len(tried) >= MAX_VERIFICATIONS:
                     continue
                 tried.add(domain)
-                score, host = verify_domain(http, domain, company.siren, names, company.postal_code)
+                score, host = verify_domain(http, domain, company.siren, names, company.postal_code,
+                                            company.city)
                 if score >= 1.0:
                     return DomainMatch(domain=host, confidence=1.0, method=method, verified_by="siren")
                 if score >= MIN_NAME_CONFIDENCE and (best is None or score > best.confidence):

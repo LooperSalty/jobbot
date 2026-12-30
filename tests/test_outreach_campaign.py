@@ -35,6 +35,12 @@ LUC_GUESS = ContactEmail(email="luc.verdier@111111111.fr", confidence=0.3, sourc
                          person_name="Luc VERDIER")
 
 
+@pytest.fixture
+def ctx(ctx):
+    """Guess mechanics are tested with the opt-in on (off by default)."""
+    return _outreach(ctx, allow_unverified_guesses=True)
+
+
 def test_country_limit_excludes_french_and_unknown_companies(live_ctx, make_company, docs_calls, sleeps):
     ctx = _outreach(live_ctx, country="LU")
     french = _company(make_company, "111111111", "Alpha")

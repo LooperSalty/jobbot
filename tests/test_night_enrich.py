@@ -15,6 +15,7 @@ from jobbot.llm import CappedLLM, FakeLLM, LLMError
 from jobbot.models import ContactEmail
 from jobbot.night import enrich
 from jobbot.night.budget import Deadline
+from jobbot.outreach.emails import DOMAIN_RULES, NO_WEBSITE
 from jobbot.night.enrich import domain_key, needs_enrichment, run_enrichment, run_parallel, save_enriched
 
 LATER = Deadline(clock.now() + timedelta(hours=1))
@@ -63,8 +64,16 @@ def test_nothing_starts_after_the_deadline():
     assert results == [] and not_started == 3
 
 
+def test_companies_already_tried_come_after_the_others(ctx, make_company):
+    ctx.repo.upsert_company(make_company(name="Déjà vue", siren="900000011", status="no_email", contacts=[],
+                                         raw={"enrich_note": NO_WEBSITE, "enriched_at": clock.iso(clock.now())}))
+    ctx.repo.upsert_company(make_company(name="Neuve", siren="900000012", status="new", contacts=[],
+                                         latitude=None, longitude=None))
+    assert [c.name for c in enrich.enrichment_queue(ctx)[0]] == ["Neuve", "Déjà vue"]
+
+
 def test_needs_enrichment(make_company):
-    cfg, now = OutreachSettings(), clock.now()
+    cfg, now = OutreachSettings(allow_unverified_guesses=True), clock.now()
     recent = clock.iso(now - timedelta(days=10))
     stale = clock.iso(now - timedelta(days=61))
     assert needs_enrichment(make_company(status="new"), cfg, now)
@@ -72,6 +81,10 @@ def test_needs_enrichment(make_company):
     assert needs_enrichment(make_company(status="enriched", raw={"enriched_at": stale}), cfg, now)
     assert needs_enrichment(make_company(status="no_email", raw={"enriched_at": stale}), cfg, now)
     assert not needs_enrichment(make_company(status="no_email", raw={"enriched_at": recent}), cfg, now)
+    no_site = {"enriched_at": recent, "enrich_note": NO_WEBSITE}  # older website checks: tried again, once
+    assert needs_enrichment(make_company(status="no_email", raw=no_site), cfg, now)
+    assert not needs_enrichment(
+        make_company(status="no_email", raw={**no_site, "domain_rules": DOMAIN_RULES}), cfg, now)
     lux = make_company(status="no_email", raw={"enriched_at": recent, "country": "LU"})
     assert needs_enrichment(lux, OutreachSettings(country="LU"), now)
     assert not needs_enrichment(lux, OutreachSettings(country="FR"), now)

@@ -179,6 +179,7 @@ def guessed_contacts(ctx: AppContext, company: Company, people: list[Person], do
         for contact in _guess_person(ctx, person, domain, pattern, client, verify, invalid):
             contacts.append(contact)
             sources[contact.email] = f"pattern:{person.source}"
+        verify = verify and not any(c.verified for c in contacts)  # one decision maker reached: keep the credits
     return contacts, sources
 
 

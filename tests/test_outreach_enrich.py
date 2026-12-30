@@ -72,6 +72,12 @@ def _with(ctx, *, hunter: bool = False, llm=None, **outreach):
     return dataclasses.replace(ctx, secrets=secrets, settings=settings, llm=llm or ctx.llm)
 
 
+@pytest.fixture
+def ctx(ctx):
+    """Guess mechanics are tested with the opt-in on (off by default)."""
+    return _with(ctx, allow_unverified_guesses=True)
+
+
 def _patch_site(monkeypatch, crawl: SiteCrawl | None, match: DomainMatch | None = None, mx: bool = True):
     match = match or DomainMatch(domain="bromaker.fr", confidence=1.0, method="clearbit", verified_by="siren")
     monkeypatch.setattr(domains, "find_domain_verified",
@@ -196,6 +202,17 @@ def test_enrich_company_guess_verification_by_hunter(ctx, small_company, monkeyp
 
     verdicts["luc.verdier@bromaker.fr"] = "claimed"  # opted out of Hunter: never written to
     assert enrich_company(_with(ctx, hunter=True), small_company).contacts == []
+
+
+def test_enrich_company_stops_verifying_once_a_decision_maker_is_reached(ctx, small_company, monkeypatch):
+    _patch_site(monkeypatch, SiteCrawl(domain="bromaker.fr"))
+    monkeypatch.setattr(people, "hunter_domain_data", lambda *a, **k: {})
+    checked = []
+    monkeypatch.setattr(_nominative, "hunter_verify", lambda email, key, client=None: checked.append(email) or "valid")
+    detail = [*small_company.raw["leaders_detail"], {"first": "Zoé", "last": "MARTIN", "role": "Directrice générale"}]
+    company = small_company.model_copy(update={"raw": {**small_company.raw, "leaders_detail": detail}})
+    out = enrich_company(_with(ctx, hunter=True, allow_unverified_guesses=False), company)
+    assert len(checked) == 1 and [c.verified for c in out.contacts] == [True]
 
 
 def test_enrich_company_hunter_budget_is_capped(ctx, small_company, monkeypatch):

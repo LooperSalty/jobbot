@@ -6,7 +6,8 @@ every page request keeps the per-host spacing of :mod:`jobbot.outreach.domains` 
 Website summaries use the fast model, one call at a time, at most ``settings.night.max_llm_summaries``
 (:class:`jobbot.llm.CappedLLM`; beyond: the page's meta description).
 
-Candidates: ``new`` companies, ``enriched`` / ``no_email`` ones enriched more than 60 days ago (stale) and
+Candidates: ``new`` companies, ``enriched`` / ``no_email`` ones enriched more than 60 days ago (stale), those
+whose website was not found under older checks (``DOMAIN_RULES``) and
 ``enriched`` ones without an address usable under the current settings — inside the target only, ring by ring
 around the first search area when the « grandes entreprises » focus is on (:func:`jobbot.outreach.priority.focus_ring`),
 most promising first (:func:`jobbot.outreach.priority.potential`). No new company is started once the deadline is
@@ -31,7 +32,7 @@ from jobbot.models import Company
 from jobbot.night.budget import Deadline
 from jobbot.night.models import EnrichResult
 from jobbot.outreach.domains import normalize_domain
-from jobbot.outreach.emails import enrich_or_note_failure
+from jobbot.outreach.emails import DOMAIN_RULES, NO_WEBSITE, enrich_or_note_failure
 from jobbot.outreach.priority import focus_ring, potential
 from jobbot.outreach.relevance import is_relevant_employer, split_relevant
 from jobbot.outreach.selection import is_nominative, usable
@@ -57,6 +58,9 @@ def needs_enrichment(company: Company, cfg: OutreachSettings, now: datetime) -> 
         return True
     if company.status not in ("enriched", "no_email"):
         return False
+    if (company.status == "no_email" and company.raw.get("enrich_note") == NO_WEBSITE
+            and company.raw.get("domain_rules") != DOMAIN_RULES):
+        return True
     try:
         enriched_at = clock.parse_dt(str(company.raw.get("enriched_at") or ""))
     except ValueError:
@@ -85,7 +89,8 @@ def enrichment_queue(ctx: AppContext, *, now: datetime | None = None,
         relevant = [c for c in waiting if is_relevant_employer(c, ctx.profile)[0]]
         outside = len(waiting) - len(relevant)
     cfg = ctx.settings.outreach  # ring by ring around the first search area when the large-company focus is on
-    return sorted(relevant, key=lambda c: (focus_ring(c, ctx.profile, cfg),
+    # companies already tried without success come last: never ahead of those never looked at
+    return sorted(relevant, key=lambda c: (c.status == "no_email", focus_ring(c, ctx.profile, cfg),
                                            -potential(c, ctx.profile, now=at, cfg=cfg))), outside
 
 

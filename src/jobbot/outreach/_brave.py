@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from jobbot import clock
+from jobbot.llm import find_cli
+from jobbot.outreach._obscura import BrowserEngine
 
 if TYPE_CHECKING:
     from jobbot.context import AppContext
@@ -38,6 +40,7 @@ class BraveEngine:
     api_key: str
     repo: Repository
     monthly_cap: int
+    browser: BrowserEngine | None = None  # free fallback once the budget is spent
 
     def take(self) -> bool:
         """Reserve one query in this month's budget; False when it is spent (nothing is sent then)."""
@@ -54,4 +57,9 @@ class BraveEngine:
 def brave_for(ctx: AppContext) -> BraveEngine | None:
     """The run's Brave engine, None without ``BRAVE_API_KEY``."""
     key = ctx.secrets.brave_api_key
-    return BraveEngine(api_key=key, repo=ctx.repo, monthly_cap=ctx.settings.night.max_brave_queries) if key else None
+    if not key:
+        return None
+    night, exe = ctx.settings.night, find_cli("obscura")
+    browser = BrowserEngine(exe=exe, repo=ctx.repo, daily_cap=night.max_browser_queries,
+                            backoff_hours=night.search_backoff_hours) if exe else None
+    return BraveEngine(api_key=key, repo=ctx.repo, monthly_cap=night.max_brave_queries, browser=browser)

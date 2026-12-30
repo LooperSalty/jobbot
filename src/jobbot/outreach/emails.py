@@ -64,8 +64,10 @@ FALLBACK_PATHS = (
 KIND_ORDER = {"recruitment": 0, "hr": 1, "tech": 2, "leader": 3, "generic": 4, "named": 5}
 MAX_ENRICH_ATTEMPTS = 3
 MAX_SITE_SKILLS = 30
+NO_WEBSITE = "site web introuvable"
 PERSONAL_RAW = ("people", "leaders_detail")  # personal data kept in raw (GDPR retention)
 SOURCE_RAW = ("email_sources", "source_urls")
+DOMAIN_RULES = 2  # raw["domain_rules"]: bump when website checks improve, « site web introuvable » is then retried
 _KEEP_STATUS = frozenset({"contacted", "pending_review", "approved", "blacklisted"})
 
 
@@ -283,7 +285,8 @@ def enrich_company(ctx: AppContext, company: Company) -> Company:
             company, client=client, brave=brave_for(ctx), contact=_domains.profile_contact(ctx.profile),
             search_url=engine_for(ctx))
         if match is None:
-            return _finish(company, rank_contacts(list(company.contacts)), {"enrich_note": "site web introuvable"}, cfg)
+            return _finish(company, rank_contacts(list(company.contacts)), {
+                "enrich_note": NO_WEBSITE, "domain_rules": DOMAIN_RULES}, cfg)
         crawl = crawl_site(match.domain, client=client)
         found = _nominative.nominative_contacts(
             ctx, company, match.domain, _scaled(crawl.contacts, match.confidence), list(crawl.page_html.items()),

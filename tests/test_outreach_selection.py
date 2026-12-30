@@ -26,6 +26,12 @@ def _ctx(ctx, **outreach):
     return dataclasses.replace(ctx, settings=settings)
 
 
+@pytest.fixture
+def ctx(ctx):
+    """Guess mechanics are tested with the opt-in on (off by default)."""
+    return _ctx(ctx, allow_unverified_guesses=True)
+
+
 def _app(company, status=ApplicationStatus.APPLIED, days_ago=1, email="x@acme.fr", **extra) -> Application:
     base = dict(company_id=company.id, method=ApplyMethod.EMAIL, status=status, company_name=company.name,
                 applied_at=clock.now() - timedelta(days=days_ago), email_to=email)
@@ -51,7 +57,8 @@ def test_nominative_and_guess_detection():
 
 
 def test_usable_honours_settings(settings):
-    cfg = settings.outreach
+    assert not sel.usable(KARIM, settings.outreach)  # default: never a guess nobody verified
+    cfg = settings.outreach.model_copy(update={"allow_unverified_guesses": True})
     assert all(sel.usable(c, cfg) for c in (RH, JULIE, KARIM, LUC))
     no_names = cfg.model_copy(update={"allow_nominative": False})
     assert [c for c in (RH, CONTACT, JULIE, KARIM, LUC) if sel.usable(c, no_names)] == [RH, CONTACT]

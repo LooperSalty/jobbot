@@ -102,6 +102,34 @@ def test_verify_domain_name_match_and_fallback_to_www():
     assert 0.75 <= score <= 0.9 and host == "acme.fr"
 
 
+def _site(domain: str, home: str, contact: str | None = None) -> None:
+    respx.get(f"https://{domain}/").mock(return_value=httpx.Response(200, text=home, headers=HTML))
+    if contact is not None:
+        respx.get(f"https://{domain}/contact").mock(return_value=httpx.Response(200, text=contact, headers=HTML))
+    respx.get(url__startswith=f"https://{domain}/").mock(return_value=httpx.Response(404))
+
+
+@respx.mock
+def test_verify_domain_own_name_needs_the_city_or_postcode_on_the_site():
+    _site("tiloume.fr", '<h1>Tiloume</h1><a href="mailto:contact@tiloume.fr">', "<p>54320 Maxéville</p>")
+    args = ("123456789", ["TILOUME SAS"])
+    assert verify_domain(httpx.Client(), "tiloume.fr", *args, "99999", "Maxeville - 54")[0] == pytest.approx(0.8)
+    assert verify_domain(httpx.Client(), "tiloume.fr", *args, "54320", None)[0] == pytest.approx(0.9)
+    assert verify_domain(httpx.Client(), "tiloume.fr", *args, "99999", "Metz")[0] < domains.MIN_NAME_CONFIDENCE
+
+
+@respx.mock
+def test_verify_domain_city_never_saves_a_namesake():
+    _site("tiloumetennis.com", "<h1>Tiloume Tennis</h1><p>Nancy</p>")
+    assert verify_domain(httpx.Client(), "tiloumetennis.com", None, ["TILOUME"], "54000", "Nancy")[0] < 0.75
+
+
+@respx.mock
+def test_verify_domain_finds_siren_on_the_contact_page():
+    _site("tiloume.fr", "<h1>Tiloume</h1>", "<p>SIRET 123 456 789 00012</p>")
+    assert verify_domain(httpx.Client(), "tiloume.fr", "123456789", ["TILOUME"], None)[0] == 1.0
+
+
 @respx.mock
 def test_verify_domain_rejects_parked_directory_and_dead_sites():
     respx.get("https://parked.fr/").mock(return_value=httpx.Response(

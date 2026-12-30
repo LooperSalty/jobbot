@@ -271,7 +271,7 @@ All contract signatures above are kept. Additive behaviour and shared convention
   also accepts `"report"`; `pipeline.py` — `DailyReport.weekly: WeeklyReport | str | None` is **not** a step (so
   `STEPS`, `summary()` and the CLI step table are unchanged): after the daily summary notification, `run_daily`
   writes the due weekly report (error → French string, never fails the run); `cli.py` — `jobbot prep
-  <application_id>`, `jobbot report [--precedente] [--date AAAA-MM-JJ] [--email]`; dashboard page « Entretiens »
+  <application_id>`, `jobbot mock <application_id>` (`reports/mock_interview.py`), `jobbot report [--precedente] [--date AAAA-MM-JJ] [--email]`; dashboard page « Entretiens »
   (sheets rendered, download, « Générer / Régénérer la fiche »).
 ## Named contacts for spontaneous applications (v2 — outreach)
 
@@ -584,7 +584,8 @@ ever sent at night**. The day campaign works through the queue by priority, unde
   365, `search_min_interval_s` 6, `max_search_queries` 300, `search_backoff_hours` 6, `max_siren_lookups` 200,
   `max_brave_queries` 900 a month — `outreach/_brave.py`: `BraveEngine(api_key, repo, monthly_cap).take()` counts kv
   **`brave:queries:YYYY-MM`** under a lock, `brave_for(ctx)` (None without key) is passed as `brave=` to
-  `find_domain_verified` / `find_people_detailed`; spent budget → no query (DuckDuckGo), never retried),
+  `find_domain_verified` / `find_people_detailed`; spent budget → Bing through `outreach/_obscura.py` (`BraveEngine.browser`, `max_browser_queries` 200 a day), then
+  DuckDuckGo; never retried),
   `SpontaneousRamp`
   (`settings.limits.spontaneous_ramp`: `enabled`, `start` 20, `step_per_week` 5, `max` 40, `max_bounce_rate` 0.05;
   `start ≤ max`), `parse_clock`; `Settings.search_engine_engines` (["bing"], comma string accepted).

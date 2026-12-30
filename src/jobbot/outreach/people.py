@@ -321,6 +321,10 @@ def _search_titles(client: httpx.Client, company: Company, brave: BraveEngine | 
         return titles
     if brave is not None and brave.take():
         return _brave_titles(client, query + BRAVE_ROLE_TERMS, brave)
+    if brave is not None and brave.browser is not None:
+        titles = [title for _, title in brave.browser.search(query, names[0]) if title]
+        if titles:
+            return titles
     return _ddg_titles(client, query)
 
 

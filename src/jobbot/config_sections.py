@@ -60,6 +60,7 @@ class NightSettings(Frozen):
     search_backoff_hours: float = Field(6.0, ge=0)  # SearXNG left alone after a CAPTCHA / block
     max_siren_lookups: int = Field(200, ge=0)  # registry queries per night to identify the offers' employers
     max_brave_queries: int = Field(900, ge=0)  # Brave Search API queries per month (billed beyond the plan's credit)
+    max_browser_queries: int = Field(200, ge=0)  # then Bing through Obscura, if installed: queries per day
 
     @field_validator("until")
     @classmethod
@@ -115,7 +116,7 @@ class OutreachSettings(Frozen):
     country: str | None = None  # restrict spontaneous campaigns to explicitly identified country codes
     allow_nominative: bool = True  # named people (leaders, employees) and not only rh@/contact@
     allow_employee_search: bool = True  # look for HR / tech managers (team pages, Hunter, search engines)
-    allow_unverified_guesses: bool = True  # send to a best-guess pattern (prenom.nom@) when it can't be verified
+    allow_unverified_guesses: bool = False  # True: also send to a guess (prenom.nom@) nobody could verify (they bounce)
     max_unverified_per_day: int = Field(8, ge=0)
     max_bounce_rate: float = Field(0.08, ge=0, le=1)  # pause guessed sends when recent bounce rate exceeds this
     max_attempts_per_company: int = Field(2, ge=1)  # after a bounce, try the next best address
