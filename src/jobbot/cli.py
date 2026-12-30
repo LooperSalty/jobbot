@@ -138,6 +138,35 @@ def prep(
     state.console.print(f"Fiche d'entretien : [bold]{escape(str(path))}[/]")
 
 
+def mock(
+    ctx: typer.Context,
+    application_id: Annotated[int, typer.Argument(help="Id de la candidature (tableau de bord, page Entretiens).")],
+) -> None:
+    """Entretien blanc : 7 questions sur l'offre, chaque réponse notée sur 100 avec une meilleure réponse."""
+    from jobbot.reports.mock_interview import run_mock_interview
+
+    state = state_of(ctx)
+    application = state.app.repo.get_application(application_id)
+    if application is None:
+        fail(state.console, f"Candidature {application_id} introuvable.")
+        return
+    state.console.print("Réponds comme en vrai. Entrée seule : passer la question. « q » : arrêter.")
+
+    def ask(question: str) -> str:
+        state.console.print(f"\n[bold]{escape(question)}[/]")
+        try:
+            return state.console.input("> ")
+        except (EOFError, KeyboardInterrupt):
+            return "q"
+
+    result = run_mock_interview(state.app, application, ask, lambda line: state.console.print(escape(line)))
+    if result.path is None:
+        state.console.print("Aucune réponse : rien n'a été enregistré.")
+        return
+    average = f"{result.average}/100" if result.average is not None else "non notée"
+    state.console.print(f"\nMoyenne : [bold]{average}[/] — bilan : {escape(str(result.path))}")
+
+
 def report(
     ctx: typer.Context,
     previous: Annotated[bool, typer.Option("--precedente", "-p", help="Semaine précédente complète.")] = False,
@@ -171,7 +200,8 @@ for _name, _func in (
     ("apply", run_cmds.apply), ("assist", run_cmds.assist), ("approve", run_cmds.approve),
     ("reject", run_cmds.reject), ("discover", run_cmds.discover), ("enrich", run_cmds.enrich),
     ("spontaneous", run_cmds.spontaneous), ("inbox", run_cmds.inbox), ("followup", run_cmds.followup),
-    ("run", run_cmds.run), ("night", run_cmds.night), ("prep", prep), ("report", report), ("status", setup_cmds.status),
+    ("run", run_cmds.run), ("night", run_cmds.night), ("prep", prep), ("mock", mock), ("report", report),
+    ("status", setup_cmds.status),
     ("export", setup_cmds.export), ("dashboard", setup_cmds.dashboard),
 ):
     app.command(_name)(_func)
