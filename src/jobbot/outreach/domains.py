@@ -31,6 +31,7 @@ from jobbot.models import Company
 from jobbot.outreach._brave import BraveEngine
 from jobbot.outreach._geocode import GEOCODE_URL, geocode_address  # noqa: F401
 from jobbot.outreach._searxng import SearxEngine, searxng_search
+from jobbot.sources.public_page import is_safe_url, resolves_public
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +68,10 @@ _LEGAL_FORMS = re.compile(r"\b(sas|sasu|sarl|eurl|sa|sci|scop|selarl|groupe|grou
 _DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 _SIREN_STRIP = re.compile(r"[\s\u00a0\u202f.\-]")  # spaces, (narrow) no-break spaces, dots, hyphens
 _TAG_RE = re.compile(r"<[^>]+>")
-_LEGAL_HREF = re.compile(r'href="([^"]*(?:mention|legal|cgu|cgv)[^"]*)"', re.I)
-_CONTACT_HREF = re.compile(r'href="([^"]*contact[^"]*)"', re.I)
+_HREF = re.compile(r'href="([^"]{1,2000})"', re.I)  # bounded: a hostile page cannot make the search quadratic
+_LEGAL_HREF = re.compile(r"mention|legal|cgu|cgv", re.I)
+_CONTACT_HREF = re.compile(r"contact", re.I)
+MAX_REDIRECTS = 5
 
 _SITE_THROTTLE = HostThrottle(1.0)
 
@@ -162,9 +165,18 @@ def page_has_siren(html: str, siren: str) -> bool:
 
 
 def fetch_html(client: httpx.Client, url: str) -> tuple[str, str] | None:
-    """(final url, html) for a 200 HTML page, else None. Never raises for network errors."""
+    """(final url, html) for a 200 HTML page, else None. Never raises for network errors. The address and every
+    redirect must be public: a website never leads jobbot to the server's own network."""
     try:
-        resp = request_with_retry(client, "GET", url, retries=1, backoff_s=1.0, throttle=_SITE_THROTTLE)
+        for _ in range(MAX_REDIRECTS + 1):
+            if not is_safe_url(url) or not resolves_public(urlparse(url).hostname or ""):
+                log.debug("Adresse non publique ignorée : %s", url[:200])
+                return None
+            resp = request_with_retry(client, "GET", url, retries=1, backoff_s=1.0, throttle=_SITE_THROTTLE,
+                                      follow_redirects=False)
+            if not resp.is_redirect:
+                break
+            url = urljoin(url, resp.headers.get("location", ""))
     except (httpx.HTTPError, ValueError) as exc:
         log.debug("GET %s impossible : %s", url, exc)
         return None
@@ -184,12 +196,21 @@ def fetch_home(client: httpx.Client, domain: str) -> tuple[str, str] | None:
     return home
 
 
+def _web_host(url: str) -> str | None:
+    """Host of an http(s) URL on the standard ports, else None (mailto:, other ports, malformed)."""
+    try:
+        parts = urlparse(url)
+        return parts.hostname if parts.scheme in ("http", "https") and parts.port in (None, 80, 443) else None
+    except ValueError:
+        return None
+
+
 def _linked_pages(client: httpx.Client, home_url: str, home_html: str, href: re.Pattern[str],
                   fallback: tuple[str, ...]) -> list[str]:
     """Up to 2 pages of the site linked from its home page (``href``), else the ``fallback`` paths."""
-    home_host = urlparse(home_url).hostname
-    found = (urljoin(home_url, htmlmod.unescape(link)) for link in href.findall(home_html))
-    links = list(dict.fromkeys(u for u in found if urlparse(u).hostname == home_host))[:2]
+    home_host = _web_host(home_url)
+    found = (urljoin(home_url, htmlmod.unescape(link)) for link in _HREF.findall(home_html) if href.search(link))
+    links = list(dict.fromkeys(u for u in found if _web_host(u) == home_host))[:2]
     pages: list[str] = []
     for url in links or [urljoin(home_url, path) for path in fallback]:
         page = fetch_html(client, url)

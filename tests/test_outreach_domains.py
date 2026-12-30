@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import httpx
@@ -100,6 +101,28 @@ def test_verify_domain_name_match_and_fallback_to_www():
     respx.get(url__startswith="https://www.acme.fr/").mock(return_value=httpx.Response(404))
     score, host = verify_domain(httpx.Client(), "acme.fr", "123456789", ["Acme Logiciels"], "57000")
     assert 0.75 <= score <= 0.9 and host == "acme.fr"
+
+
+@respx.mock
+def test_fetch_html_never_reaches_a_private_address(monkeypatch):
+    private = respx.get("http://interne.example.com/").mock(return_value=httpx.Response(200, text="x", headers=HTML))
+    respx.get("https://acme.fr/").mock(return_value=httpx.Response(302, headers={"location": "http://127.0.0.1:8501/"}))
+    respx.get("https://acme.lu/").mock(
+        return_value=httpx.Response(302, headers={"location": "http://interne.example.com/"}))
+    monkeypatch.setattr(domains, "resolves_public", lambda host: not host.startswith("interne"))
+    client = httpx.Client(follow_redirects=True)
+    assert domains.fetch_html(client, "https://acme.fr/") is None
+    assert domains.fetch_html(client, "https://acme.lu/") is None and not private.called
+
+
+def test_linked_pages_stay_on_the_site_and_hostile_html_is_fast(monkeypatch):
+    seen = []
+    monkeypatch.setattr(domains, "fetch_html", lambda client, url: seen.append(url))
+    links = ("https://acme.fr:8080/contact", "https://autre.fr/contact", "mailto:contact@acme.fr", "/nous-contacter")
+    html = "".join(f'<a href="{link}">x</a>' for link in links) + 'href="' + "contact" * 200_000
+    start = time.perf_counter()
+    domains._linked_pages(None, "https://acme.fr/", html, domains._CONTACT_HREF, domains.CONTACT_PATHS)
+    assert seen == ["https://acme.fr/nous-contacter"] and time.perf_counter() - start < 2
 
 
 def _site(domain: str, home: str, contact: str | None = None) -> None:

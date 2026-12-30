@@ -33,6 +33,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_live)
 
 
+@pytest.fixture(autouse=True)
+def _public_websites(monkeypatch):
+    """No DNS in tests: fictitious company websites count as public addresses."""
+    monkeypatch.setattr("jobbot.outreach.domains.resolves_public", lambda host: True)
+
+
 @pytest.fixture
 def project_root(tmp_path: Path) -> Path:
     """A throw-away copy of the project config (fictitious profile + settings), no .env."""
