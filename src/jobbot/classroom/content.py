@@ -6,7 +6,7 @@
 - Known job boards (HelloWork, LinkedIn, La Bonne Alternance, Indeed, WTTJ, France Travail, APEC, Free-Work)
   are recognised with ``sources.alerts.match_offer_url`` and read through their own source (description +
   apply method), never stored by this module.
-- Any other page → httpx + ``html_to_text`` (truncated).
+- Any other page → ``outreach.domains.get_public`` (public addresses only) + ``html_to_text`` (truncated).
 """
 
 from __future__ import annotations
@@ -22,8 +22,9 @@ import httpx
 from jobbot import clock
 from jobbot.classroom.dom import google_file, unwrap_google_redirect
 from jobbot.classroom.models import Attachment, ClassroomPost, LinkContent
-from jobbot.http import make_client, request_with_retry
+from jobbot.http import make_client
 from jobbot.models import JobOffer, JobStatus
+from jobbot.outreach.domains import get_public
 from jobbot.textutil import html_to_text, stable_id, truncate
 
 if TYPE_CHECKING:
@@ -149,10 +150,9 @@ def board_content(ctx: AppContext, url: str, hit: Any) -> LinkContent:
 
 
 def page_content(url: str, client: httpx.Client) -> LinkContent:
-    try:
-        resp = request_with_retry(client, "GET", url, retries=1)
-    except httpx.HTTPError as exc:
-        return LinkContent(url=url, kind="error", text=truncate(f"page injoignable : {exc}", 200))
+    resp = get_public(client, url)
+    if resp is None:
+        return LinkContent(url=url, kind="error", text="page injoignable ou adresse non publique")
     if resp.status_code >= 400:
         return LinkContent(url=url, kind="error", text=f"page indisponible (HTTP {resp.status_code})")
     text = bytes_to_text(resp.headers.get("content-type", ""), resp.content[:MAX_DOWNLOAD_BYTES])

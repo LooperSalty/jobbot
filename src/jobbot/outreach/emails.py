@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from jobbot import clock
 from jobbot.config import OutreachSettings
 from jobbot.context import AppContext
-from jobbot.http import make_client, request_with_retry
+from jobbot.http import make_client
 from jobbot.models import Company, ContactEmail
 from jobbot.outreach import _nominative, _site
 from jobbot.outreach import domains as _domains
@@ -135,12 +135,8 @@ def rank_contacts(contacts: list[ContactEmail]) -> list[ContactEmail]:
 
 
 def _robots(client: httpx.Client, home_url: str) -> RobotFileParser | None:
-    try:
-        resp = request_with_retry(client, "GET", urljoin(home_url, "/robots.txt"), retries=0,
-                                  throttle=_domains._SITE_THROTTLE)
-    except (httpx.HTTPError, ValueError):
-        return None
-    if resp.status_code != 200:
+    resp = _domains.get_public(client, urljoin(home_url, "/robots.txt"), retries=0)
+    if resp is None or resp.status_code != 200:
         return None
     parser = RobotFileParser()
     parser.parse(resp.text.splitlines())

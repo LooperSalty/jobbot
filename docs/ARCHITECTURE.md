@@ -535,8 +535,9 @@ The school posts apprenticeship offers in a Google Classroom course (private URL
   404/410 → `BoardNotFound`; `FETCH_ERRORS` = network / HTTP / invalid URL / unreadable payload / WTTJ down. ≤ 1
   request/s per provider (`HostThrottle` keyed by provider), one retry.
 - `sources/public_page.py`: third-party pages (careers pages, JSON-LD offer URLs) only on public addresses —
-  `is_safe_url` (http(s), dotted name, no IP literal incl. `127.1` / hex forms, no `.local`…), `resolves_public`
-  (every resolved address `is_global`), `fetch_public_page(client, url)` (redirects followed by hand and re-checked, 3
+  `is_safe_url` (http(s) on port 80 / 443, dotted name, no IP literal incl. `127.1` / hex forms, no `.local`…), `resolves_public`
+  (every resolved address `is_global`), `PUBLIC_PEER_ONLY` (request extensions: the connected peer is checked before
+  anything is sent, against DNS rebinding; also used by `outreach.domains.get_public`), `fetch_public_page(client, url)` (redirects followed by hand and re-checked, 3
   max; body streamed and cut at `MAX_PAGE_BYTES`; `UnsafeUrl`, `PageGone`).
 - `sources/ats_mapping.py`: provider JSON → `Posting` → `to_offer(board, posting, …)` → `JobOffer(source=
   "company_ats", external_id=f"{board.key}:{posting_id}", apply_method=EXTERNAL, apply_url=<posting apply page>)`,

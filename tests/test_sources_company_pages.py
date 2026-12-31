@@ -71,6 +71,8 @@ def test_third_party_pages_stay_on_public_addresses(monkeypatch):
     monkeypatch.setattr(public_page.socket, "getaddrinfo", getaddrinfo)
     assert public_page.resolves_public("public.example") and not public_page.resolves_public("prive.example")
     assert not public_page.resolves_public("inconnu.example")
+    assert not public_page.is_safe_url("https://acme.example:6379/")
+    assert public_page.is_safe_url("https://acme.example:443/")
     for host in ("127.1", "0x7f.0.0.1", "10.0.0.5", "[::1]", "intranet", "nas.local"):
         assert not public_page.is_safe_url(f"http://{host}/carrieres")
 

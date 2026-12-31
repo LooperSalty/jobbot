@@ -31,7 +31,7 @@ from jobbot.models import Company
 from jobbot.outreach._brave import BraveEngine
 from jobbot.outreach._geocode import GEOCODE_URL, geocode_address  # noqa: F401
 from jobbot.outreach._searxng import SearxEngine, searxng_search
-from jobbot.sources.public_page import is_safe_url, resolves_public
+from jobbot.sources.public_page import PUBLIC_PEER_ONLY, is_safe_url, resolves_public
 
 log = logging.getLogger(__name__)
 
@@ -164,21 +164,30 @@ def page_has_siren(html: str, siren: str) -> bool:
     return siren in _SIREN_STRIP.sub("", htmlmod.unescape(_TAG_RE.sub(" ", html)))
 
 
-def fetch_html(client: httpx.Client, url: str) -> tuple[str, str] | None:
-    """(final url, html) for a 200 HTML page, else None. Never raises for network errors. The address and every
-    redirect must be public: a website never leads jobbot to the server's own network."""
+def get_public(client: httpx.Client, url: str, *, retries: int = 1) -> httpx.Response | None:
+    """GET on a company website, None for network errors. The address and every redirect must be public: a website
+    never leads jobbot to the server's own network. Every request to a crawled site goes through here: an unguarded
+    one would leave an unchecked connection in the client's pool."""
     try:
         for _ in range(MAX_REDIRECTS + 1):
             if not is_safe_url(url) or not resolves_public(urlparse(url).hostname or ""):
                 log.debug("Adresse non publique ignorée : %s", url[:200])
                 return None
-            resp = request_with_retry(client, "GET", url, retries=1, backoff_s=1.0, throttle=_SITE_THROTTLE,
-                                      follow_redirects=False)
+            resp = request_with_retry(client, "GET", url, retries=retries, backoff_s=1.0, throttle=_SITE_THROTTLE,
+                                      follow_redirects=False, extensions=PUBLIC_PEER_ONLY)
             if not resp.is_redirect:
                 break
             url = urljoin(url, resp.headers.get("location", ""))
     except (httpx.HTTPError, ValueError) as exc:
         log.debug("GET %s impossible : %s", url, exc)
+        return None
+    return resp
+
+
+def fetch_html(client: httpx.Client, url: str) -> tuple[str, str] | None:
+    """(final url, html) for a 200 HTML page on a public address, else None. Never raises for network errors."""
+    resp = get_public(client, url)
+    if resp is None:
         return None
     ctype = resp.headers.get("content-type", "text/html")
     if resp.status_code != 200 or "html" not in ctype or len(resp.content) > MAX_PAGE_BYTES:

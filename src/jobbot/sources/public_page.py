@@ -1,8 +1,9 @@
 """Reading a third-party web page safely: company careers pages come from crawled sites and offer URLs from their
 JSON-LD, so jobbot must never be steered to an internal address (server metadata, the local dashboard…).
 
-- the URL must be http(s) on a real domain name (no IP literal, ``localhost`` or ``.local`` name) and every
+- the URL must be http(s), on port 80 or 443, on a real domain name (no IP literal, ``localhost`` or ``.local`` name) and every
   address it resolves to must be public (``ipaddress.is_global``);
+- the address really connected to is checked too (``PUBLIC_PEER_ONLY``): the DNS answer may change in between;
 - redirects are followed by hand, each hop checked again (3 at most);
 - the body is streamed and cut at ``MAX_PAGE_BYTES``.
 """
@@ -32,14 +33,15 @@ class PageGone(RuntimeError):
 
 
 def is_safe_url(url: str | None) -> bool:
-    """Syntactic check: http(s) and a dotted domain name that is not an IP literal nor a local name."""
+    """Syntactic check: http(s) on port 80 / 443 and a dotted domain name that is not an IP literal nor a local name."""
     if not url or not url.lower().startswith(("http://", "https://")):
         return False
     try:
-        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        parts = urlsplit(url)
+        host, port = (parts.hostname or "").lower().rstrip("."), parts.port
     except ValueError:
         return False
-    return "." in host and not host.endswith(_LOCAL_SUFFIXES) and not is_ip_literal(host)
+    return port in (None, 80, 443) and "." in host and not host.endswith(_LOCAL_SUFFIXES) and not is_ip_literal(host)
 
 
 def is_ip_literal(host: str) -> bool:
@@ -59,8 +61,30 @@ def resolves_public(host: str) -> bool:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except (OSError, UnicodeError):
         return False
-    addresses = {info[4][0].split("%")[0] for info in infos}
-    return bool(addresses) and all(ipaddress.ip_address(a).is_global for a in addresses)
+    return bool(infos) and all(_is_public_address(info[4][0]) for info in infos)
+
+
+def _is_public_address(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_global
+
+
+def _check_peer(event: str, info: dict) -> None:
+    """httpcore trace hook: refuses a private peer once connected, before TLS and before any byte is sent."""
+    if event != "connection.connect_tcp.complete":
+        return
+    stream = info["return_value"]
+    try:
+        peer = stream.get_extra_info("server_addr")[0]
+    except OSError:  # already reset by the other side
+        peer = ""
+    if not peer or not _is_public_address(peer):
+        stream.close()
+        raise UnsafeUrl(f"connexion à une adresse non publique refusée : {peer or 'inconnue'}")
+
+
+# Request extensions closing the DNS rebinding gap: httpx resolves the name again after ``resolves_public``.
+PUBLIC_PEER_ONLY = {"trace": _check_peer}
 
 
 def fetch_public_page(client: httpx.Client, url: str, *, throttle: HostThrottle | None = None,
@@ -72,7 +96,8 @@ def fetch_public_page(client: httpx.Client, url: str, *, throttle: HostThrottle 
             raise UnsafeUrl(f"adresse non publique refusée : {url[:200]}")
         if throttle is not None:
             throttle.wait(url)
-        with client.stream("GET", url, headers=headers or {"Accept": "text/html"}, follow_redirects=False) as resp:
+        with client.stream("GET", url, headers=headers or {"Accept": "text/html"}, follow_redirects=False,
+                           extensions=PUBLIC_PEER_ONLY) as resp:
             if resp.is_redirect:
                 url = urljoin(url, resp.headers.get("location", ""))
                 continue
